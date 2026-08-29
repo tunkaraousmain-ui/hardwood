@@ -1,0 +1,348 @@
+import { create } from 'zustand';
+import { nanoid } from 'nanoid';
+import { createRng, type RngFn } from '../engine/rng';
+import type { GameApproach, GameEvent, GameMoment, GameResultData, MomentChoiceId } from '../engine/gameSimEngine';
+import { playGame } from '../engine/gameSimEngine';
+import type { GameState, Level, PlayerCharacter, Position, Skills } from '../engine/types';
+import { createNewCareer, type CharacterCreationInput } from '../engine/characterCreation';
+import { attemptTryout, type TryoutResult } from '../engine/tryoutEngine';
+import { trainSkill, resetTrainingBudget, type TrainingIntensity } from '../engine/trainingEngine';
+import { startSeason, nextUnplayedGame, recordGameResult, seasonComplete, simulateConferenceWeek, nextLevel } from '../engine/seasonEngine';
+import { applyRoleProgression } from '../engine/roleEngine';
+import { assignRivals, noteRivalMeeting } from '../engine/rivalsEngine';
+import { generateRecruitingOffers, commitToCollege as engineCommitToCollege, joinCollegeTeam, checkAllStarInvite } from '../engine/recruitingEngine';
+import { declareForDraft as engineDeclare, runDraft, isDraftEligible, playerDraftResult } from '../engine/draftEngine';
+import { signContract, advanceContractYear, maybeSignEndorsement } from '../engine/contractEngine';
+import { advanceWorldYear } from '../engine/npcDevelopmentEngine';
+import { computeRanking, computeDraftStock } from '../engine/rankingsEngine';
+import { addHistory } from '../engine/historyEngine';
+import { getTeam } from '../engine/worldQuery';
+import { saveToSlot as dbSave, loadFromSlot as dbLoad, deleteSlot as dbDelete } from '../engine/save';
+
+export type ScreenId = 'menu' | 'creation' | 'home' | 'roster' | 'rankings' | 'history' | 'recruiting' | 'draft' | 'proCareer';
+
+export type PendingDecision =
+  | { kind: 'tryout' }
+  | { kind: 'seasonComplete' }
+  | { kind: 'recruitOrDeclare' }
+  | { kind: 'returnOrDeclare' }
+  | { kind: 'intlDeclareOrStay' }
+  | { kind: 'mustDeclare' }
+  | { kind: 'draftNight' }
+  | { kind: 'proOffseason' }
+  | { kind: 'none' };
+
+interface LiveGameSession {
+  generator: Generator<GameEvent, void, MomentChoiceId>;
+  event: GameEvent;
+  approach: GameApproach;
+  opponentTeamId: string;
+}
+
+interface StoreState {
+  game: GameState | null;
+  screen: ScreenId;
+  liveGame: LiveGameSession | null;
+  lastTryoutResult: TryoutResult | null;
+  lastGameResult: GameResultData | null;
+  lastDraftPick: ReturnType<typeof playerDraftResult>;
+  version: number;
+
+  startNewCareer: (input: CharacterCreationInput) => void;
+  setScreen: (s: ScreenId) => void;
+  bump: () => void;
+
+  runTryout: () => void;
+  clearTryoutResult: () => void;
+
+  train: (skillKey: keyof Skills, intensity: TrainingIntensity) => void;
+
+  beginNextGame: (approach: GameApproach) => void;
+  chooseMoment: (choiceId: MomentChoiceId) => void;
+  finishGame: () => void;
+
+  pendingDecision: () => PendingDecision;
+  continueSeason: () => void;
+  ensureRecruitingOffers: () => void;
+  chooseCommit: (collegeId: string) => void;
+  chooseDeclare: () => void;
+  chooseReturnToSchool: () => void;
+  chooseStayOverseas: () => void;
+  resolveDraftNight: () => void;
+  retire: () => void;
+
+  saveToSlot: (slot: number) => Promise<void>;
+  loadFromSlot: (slot: number) => Promise<void>;
+  deleteSlot: (slot: number) => Promise<void>;
+  exitToMenu: () => void;
+}
+
+function freshRng(seed?: number): RngFn {
+  return createRng(seed ?? (Date.now() ^ Math.floor(Math.random() * 1e9)));
+}
+
+export const useGameStore = create<StoreState>((set, get) => ({
+  game: null,
+  screen: 'menu',
+  liveGame: null,
+  lastTryoutResult: null,
+  lastGameResult: null,
+  lastDraftPick: null,
+  version: 0,
+
+  bump: () => set((s) => ({ version: s.version + 1 })),
+  setScreen: (screen) => set({ screen }),
+
+  startNewCareer: (input) => {
+    const rng = freshRng();
+    const currentYear = 2026;
+    const game = createNewCareer(rng, input, currentYear);
+    set({ game, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, version: get().version + 1 });
+  },
+
+  runTryout: () => {
+    const { game } = get();
+    if (!game) return;
+    const rng = freshRng(game.rngSeed + game.player.tryoutAttempts);
+    const result = attemptTryout(rng, game.player, game.world);
+    if (result?.made) {
+      assignRivals(rng, game.world, game.player);
+      const rivalTeamId = game.player.rivals[0] ? (game.world.npcs[game.player.rivals[0].npcId]?.teamId ?? null) : null;
+      game.season = startSeason(rng, game.world, game.player, rivalTeamId);
+    }
+    set({ lastTryoutResult: result, version: get().version + 1 });
+  },
+  clearTryoutResult: () => set({ lastTryoutResult: null }),
+
+  train: (skillKey, intensity) => {
+    const { game } = get();
+    if (!game) return;
+    const rng = freshRng();
+    trainSkill(rng, game.player, skillKey, intensity);
+    set({ version: get().version + 1 });
+  },
+
+  beginNextGame: (approach) => {
+    const { game } = get();
+    if (!game || !game.season) return;
+    const scheduled = nextUnplayedGame(game.season);
+    if (!scheduled) return;
+    const isHome = scheduled.homeTeamId === game.player.teamId;
+    const opponentTeamId = isHome ? scheduled.awayTeamId : scheduled.homeTeamId;
+    const opponent = getTeam(game.world, opponentTeamId);
+    const playerTeam = getTeam(game.world, game.player.teamId);
+    if (!opponent || !playerTeam) return;
+    const rng = freshRng();
+    const generator = playGame(rng, game.player, playerTeam, opponent, isHome, approach);
+    const first = generator.next();
+    if (first.done) return;
+    set({ liveGame: { generator, event: first.value, approach, opponentTeamId }, version: get().version + 1 });
+  },
+
+  chooseMoment: (choiceId) => {
+    const { liveGame } = get();
+    if (!liveGame) return;
+    const next = liveGame.generator.next(choiceId);
+    if (next.done) return;
+    set({ liveGame: { ...liveGame, event: next.value }, version: get().version + 1 });
+  },
+
+  finishGame: () => {
+    const { game, liveGame } = get();
+    if (!game || !game.season || !liveGame || liveGame.event.type !== 'done') return;
+    const result = liveGame.event.result;
+    const scheduled = nextUnplayedGame(game.season);
+    if (!scheduled) return;
+
+    const isHome = scheduled.homeTeamId === game.player.teamId;
+    recordGameResult(game.world, game.player, game.season, scheduled, result.homeScore, result.awayScore, result.box, result.performance, result.log);
+    applyRoleProgression(game.player, result.performance, game.world.year);
+    noteRivalMeeting(game.player, liveGame.opponentTeamId, game.world, isHome ? result.homeScore > result.awayScore : result.awayScore > result.homeScore, result.box.points);
+    game.player.fame = Math.min(99, game.player.fame + (result.performance === 'great' ? 3 : result.performance === 'good' ? 1 : 0));
+    game.player.ranking = computeRanking(game.player);
+    if (isDraftEligible(game.player)) game.player.draftStock = computeDraftStock(game.player);
+    game.player.fatigue = Math.max(0, game.player.fatigue - 8);
+
+    simulateConferenceWeek(freshRng(), game.world, game.season, scheduled.week);
+
+    set({ liveGame: null, lastGameResult: result, version: get().version + 1 });
+  },
+
+  pendingDecision: () => {
+    const { game } = get();
+    if (!game) return { kind: 'none' };
+    const p = game.player;
+    if (p.retired) return { kind: 'none' };
+    if (!p.teamId) return { kind: 'tryout' };
+    if (!game.season) return { kind: 'none' };
+    if (!seasonComplete(game.season)) return { kind: 'none' };
+
+    if (p.pathway === 'usa') {
+      if (p.level === 'hs_freshman' || p.level === 'hs_sophomore' || p.level === 'hs_junior') return { kind: 'seasonComplete' };
+      if (p.level === 'hs_senior') return p.declaredForDraft ? { kind: 'draftNight' } : { kind: 'recruitOrDeclare' };
+      if (p.level.startsWith('college')) {
+        if (p.declaredForDraft) return { kind: 'draftNight' };
+        if (p.level === 'college_sr') return { kind: 'mustDeclare' };
+        return { kind: 'returnOrDeclare' };
+      }
+      if (p.level === 'pro') return { kind: 'proOffseason' };
+    } else {
+      if (p.level === 'intl_academy') return { kind: 'seasonComplete' };
+      if (p.level === 'intl_pro') return p.declaredForDraft ? { kind: 'draftNight' } : { kind: 'intlDeclareOrStay' };
+      if (p.level === 'pro') return { kind: 'proOffseason' };
+    }
+    return { kind: 'none' };
+  },
+
+  continueSeason: () => {
+    const { game } = get();
+    if (!game) return;
+    const rng = freshRng();
+    const p = game.player;
+    const rivalOpponentTeamId = () => (p.rivals[0] ? (game.world.npcs[p.rivals[0].npcId]?.teamId ?? null) : null);
+
+    if (p.level === 'pro') {
+      const team = getTeam(game.world, p.teamId);
+      if (team) advanceContractYear(rng, game.world, p, team);
+      maybeSignEndorsement(rng, game.world, p);
+      p.age += 1;
+      advanceWorldYear(rng, game.world, p);
+      resetTrainingBudget(p);
+      game.season = startSeason(rng, game.world, p, rivalOpponentTeamId());
+      set({ version: get().version + 1 });
+      return;
+    }
+
+    if (p.pathway === 'international' && p.level === 'intl_academy') {
+      p.age += 1;
+      advanceWorldYear(rng, game.world, p);
+      resetTrainingBudget(p);
+      if (p.age >= 19) {
+        p.level = 'intl_pro';
+        p.role = 'bench';
+        p.form = 0;
+        addHistory(p, game.world.year, `${p.firstName} was promoted to the senior professional roster.`, true);
+      }
+      game.season = startSeason(rng, game.world, p, rivalOpponentTeamId());
+      set({ version: get().version + 1 });
+      return;
+    }
+
+    // HS freshman/sophomore/junior — the only remaining case continueSeason() handles,
+    // auto-advancing a grade with no decision required (see pendingDecision()).
+    const next = nextLevel(p.level);
+    p.age += 1;
+    advanceWorldYear(rng, game.world, p);
+    resetTrainingBudget(p);
+    if (next) p.level = next;
+    game.season = startSeason(rng, game.world, p, rivalOpponentTeamId());
+    if (checkAllStarInvite(p) && game.season) game.season.madeAllStarGame = true;
+    set({ version: get().version + 1 });
+  },
+
+  ensureRecruitingOffers: () => {
+    const { game } = get();
+    if (!game || game.player.recruitingOffers.length > 0 || game.player.committedSchoolId) return;
+    const rng = freshRng();
+    generateRecruitingOffers(rng, game.world, game.player);
+    set({ version: get().version + 1 });
+  },
+
+  chooseCommit: (collegeId) => {
+    const { game } = get();
+    if (!game) return;
+    if (!engineCommitToCollege(game.world, game.player, collegeId)) return;
+    joinCollegeTeam(game.world, game.player);
+    const rng = freshRng();
+    game.player.age += 1;
+    advanceWorldYear(rng, game.world, game.player);
+    resetTrainingBudget(game.player);
+    game.season = startSeason(rng, game.world, game.player, null);
+    set({ version: get().version + 1 });
+  },
+
+  chooseDeclare: () => {
+    const { game } = get();
+    if (!game) return;
+    engineDeclare(game.player, game.world.year);
+    set({ version: get().version + 1 });
+  },
+
+  chooseReturnToSchool: () => {
+    const { game } = get();
+    if (!game) return;
+    const rng = freshRng();
+    const next = nextLevel(game.player.level);
+    game.player.age += 1;
+    advanceWorldYear(rng, game.world, game.player);
+    resetTrainingBudget(game.player);
+    if (next) game.player.level = next;
+    game.season = startSeason(rng, game.world, game.player, null);
+    set({ version: get().version + 1 });
+  },
+
+  chooseStayOverseas: () => {
+    const { game } = get();
+    if (!game) return;
+    const rng = freshRng();
+    game.player.yearsPro += 1;
+    game.player.money += 40000;
+    game.player.age += 1;
+    advanceWorldYear(rng, game.world, game.player);
+    addHistory(game.player, game.world.year, `${game.player.firstName} chose to stay overseas for another season.`, false);
+    resetTrainingBudget(game.player);
+    game.season = startSeason(rng, game.world, game.player, null);
+    set({ version: get().version + 1 });
+  },
+
+  resolveDraftNight: () => {
+    const { game } = get();
+    if (!game) return;
+    const rng = freshRng();
+    if (!game.world.lastDraftYear || game.world.lastDraftYear !== game.world.year) {
+      runDraft(rng, game.world, game.player);
+    }
+    const pick = playerDraftResult(game.world, game.player);
+    if (game.player.teamId) {
+      game.player.level = 'pro';
+      game.player.role = 'bench';
+      game.player.form = 0;
+      game.player.age += 1;
+      advanceWorldYear(rng, game.world, game.player);
+      const team = getTeam(game.world, game.player.teamId);
+      if (team) signContract(rng, game.world, game.player, team);
+      resetTrainingBudget(game.player);
+      game.season = startSeason(rng, game.world, game.player, null);
+    }
+    set({ lastDraftPick: pick, version: get().version + 1 });
+  },
+
+  retire: () => {
+    const { game } = get();
+    if (!game) return;
+    game.player.retired = true;
+    addHistory(game.player, game.world.year, `${game.player.firstName} announced their retirement from professional basketball.`, true);
+    set({ version: get().version + 1 });
+  },
+
+  saveToSlot: async (slot) => {
+    const { game } = get();
+    if (!game) return;
+    await dbSave(slot, game);
+  },
+  loadFromSlot: async (slot) => {
+    const loaded = await dbLoad(slot);
+    if (!loaded) return;
+    set({ game: loaded, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, version: get().version + 1 });
+  },
+  deleteSlot: async (slot) => {
+    await dbDelete(slot);
+  },
+  exitToMenu: () => set({ game: null, screen: 'menu', liveGame: null }),
+}));
+
+export function newAthleteId(): string {
+  return nanoid(10);
+}
+
+export type { GameMoment, GameApproach, GameResultData, MomentChoiceId, Level, PlayerCharacter, Position };

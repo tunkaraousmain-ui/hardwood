@@ -1,0 +1,111 @@
+import { useGameStore } from '../../state/store';
+import { APPROACHES } from '../../engine/gameSimEngine';
+import { nextUnplayedGame, computePpg } from '../../engine/seasonEngine';
+import { getTeam } from '../../engine/worldQuery';
+import { Card, Pill, PrimaryButton, SecondaryButton } from '../components/Card';
+
+export function SeasonPanel() {
+  const game = useGameStore((s) => s.game)!;
+  const liveGame = useGameStore((s) => s.liveGame);
+  const lastGameResult = useGameStore((s) => s.lastGameResult);
+  const beginNextGame = useGameStore((s) => s.beginNextGame);
+  const chooseMoment = useGameStore((s) => s.chooseMoment);
+  const finishGame = useGameStore((s) => s.finishGame);
+  useGameStore((s) => s.version);
+
+  const p = game.player;
+  const season = game.season!;
+  const team = getTeam(game.world, p.teamId)!;
+
+  if (liveGame) {
+    if (liveGame.event.type === 'moment') {
+      const m = liveGame.event.moment;
+      return (
+        <Card>
+          <div className="text-[10px] uppercase tracking-widest font-bold text-[var(--ink-faint)] mb-1">Moment {m.index} of {m.total}</div>
+          <div className="text-base font-black mb-1">{m.situationLabel}</div>
+          <p className="text-xs text-[var(--ink-soft)] mb-4">{m.situationBody}</p>
+          <div className="grid grid-cols-2 gap-2">
+            {m.choices.map((c) => (
+              <button key={c.id} onClick={() => chooseMoment(c.id)} className="flex flex-col items-center gap-1 px-2 py-3.5 rounded-xl bg-[var(--bg-tint)] border border-[var(--border-soft)] active:scale-[0.97] transition">
+                <span className="text-xl">{c.icon}</span>
+                <span className="text-xs font-bold text-center leading-tight">{c.label}</span>
+                <span className="text-[10px] text-[var(--ink-faint)] tabular-nums">{c.successChance}% chance</span>
+              </button>
+            ))}
+          </div>
+        </Card>
+      );
+    }
+    const result = liveGame.event.result;
+    const perfLabel = { great: 'Standout Performance', good: 'Solid Performance', ok: 'Decent Performance', poor: 'Rough Outing' }[result.performance];
+    return (
+      <Card>
+        <div className={`text-lg font-black mb-1 ${result.won ? 'text-[var(--good)]' : 'text-[var(--bad)]'}`} style={{ fontFamily: 'var(--font-display)' }}>
+          {result.won ? 'Victory' : 'Defeat'} · {result.homeScore}-{result.awayScore}
+        </div>
+        <div className="text-xs text-[var(--ink-faint)] mb-3">{perfLabel}</div>
+        <div className="grid grid-cols-3 gap-2 mb-3">
+          <StatTile label="PTS" value={result.box.points} />
+          <StatTile label="REB" value={result.box.rebounds} />
+          <StatTile label="AST" value={result.box.assists} />
+        </div>
+        <div className="flex flex-col gap-1 mb-4">
+          {result.log.slice(-4).map((l, i) => (
+            <div key={i} className="text-[11px] text-[var(--ink-faint)]">{l}</div>
+          ))}
+        </div>
+        <PrimaryButton onClick={finishGame}>Continue</PrimaryButton>
+      </Card>
+    );
+  }
+
+  const scheduled = nextUnplayedGame(season);
+  const ppg = computePpg(p.seasonStats);
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-widest font-bold text-[var(--ink-faint)]">{team.name}</div>
+          <div className="text-base font-black">{team.wins}-{team.losses}</div>
+        </div>
+        <Pill tone={p.role === 'starter' ? 'good' : undefined}>{p.role === 'starter' ? 'Starter' : p.role === 'rotation' ? 'Rotation' : 'Bench'}</Pill>
+      </div>
+      <div className="grid grid-cols-3 gap-2 mb-4">
+        <StatTile label="PPG" value={ppg} />
+        <StatTile label="GP" value={p.seasonStats.gamesPlayed} />
+        <StatTile label="Games Left" value={season.schedule.filter((g) => !g.played).length} />
+      </div>
+      {lastGameResult && (
+        <div className="mb-3 text-[11px] text-[var(--ink-faint)]">
+          Last game: {lastGameResult.won ? 'W' : 'L'} — {lastGameResult.box.points} pts, {lastGameResult.box.assists} ast
+        </div>
+      )}
+      {scheduled ? (
+        <>
+          <div className="text-[10px] uppercase tracking-wide font-bold text-[var(--ink-faint)] mb-2">Pick Your Approach</div>
+          <div className="grid grid-cols-2 gap-2">
+            {APPROACHES.map((a) => (
+              <button key={a.id} onClick={() => beginNextGame(a.id)} className="text-left px-3 py-2.5 rounded-xl bg-[var(--bg-tint)] border border-[var(--border-soft)] active:scale-[0.97] transition">
+                <div className="text-xs font-bold">{a.label}</div>
+                <div className="text-[10px] text-[var(--ink-faint)] mt-0.5">{a.description}</div>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <SecondaryButton disabled>Season Complete</SecondaryButton>
+      )}
+    </Card>
+  );
+}
+
+function StatTile({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl bg-[var(--bg-tint)] border border-[var(--border-soft)] py-2 text-center">
+      <div className="text-base font-extrabold tabular-nums">{value}</div>
+      <div className="text-[9px] uppercase text-[var(--ink-faint)] font-semibold">{label}</div>
+    </div>
+  );
+}

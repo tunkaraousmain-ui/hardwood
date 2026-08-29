@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Oswald", ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Dim-gym-at-night palette: near-black with warm wood undertones, bold
+     basketball-orange accent, gold for rankings/achievements. Deliberately not
+     the old project's warm paper theme — this reads as a sports broadcast/app,
+     not a storybook. */
+  --bg-base: #14100b;
+  --bg-tint: #1c1610;
+  --ink: #f6efe2;
+  --ink-soft: #c3b6a2;
+  --ink-faint: #7d7161;
+
+  --surface: #211a13;
+  --surface-alt: #281f16;
+  --border: #f6efe2;
+  --border-soft: rgba(246, 239, 226, 0.14);
+
+  --accent: #ff6a1a;
+  --accent-soft: rgba(255, 106, 26, 0.16);
+  --wood: #c9843f;
+  --court-line: #f6efe2;
+
+  --good: #35b06b;
+  --bad: #e14a3f;
+  --gold: #e8b93f;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg-base);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+#root {
+  max-width: 480px;
+  margin: 0 auto;
+  min-height: 100%;
+  position: relative;
+  background: var(--bg-base);
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
