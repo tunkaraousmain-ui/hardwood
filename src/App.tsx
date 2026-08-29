@@ -10,6 +10,7 @@ import { BuzzScreen } from './ui/screens/BuzzScreen';
 import { BottomNav } from './ui/components/BottomNav';
 import { GameMenuModal } from './ui/components/GameMenuModal';
 import { InterviewModal } from './ui/components/InterviewModal';
+import { OffCourtEventModal } from './ui/components/OffCourtEventModal';
 
 export default function App() {
   const game = useGameStore((s) => s.game);
@@ -31,6 +32,7 @@ export default function App() {
       <BottomNav screen={screen} onSelect={setScreen} onMenu={() => setMenuOpen(true)} />
       {menuOpen && <GameMenuModal onClose={() => setMenuOpen(false)} />}
       <InterviewModal />
+      <OffCourtEventModal />
     </div>
   );
 }

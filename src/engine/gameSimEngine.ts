@@ -9,6 +9,7 @@ import type { RngFn } from './rng';
 import { chance, clamp, randInt } from './rng';
 import type { Athlete, PlayerCharacter, Position, Skills, Team, WorldState } from './types';
 import { getAthlete } from './worldQuery';
+import { schemeFitSuccessBonus } from './schemeEngine';
 
 export type GameApproach = 'aggressive' | 'playmaker' | 'lockdown' | 'balanced';
 
@@ -195,12 +196,12 @@ interface TouchResult {
   log: string;
 }
 
-/** The one success-chance formula every touch resolves against — shared by the UI's choice preview, background auto-selection, and the actual outcome roll, so what a player sees is exactly what's simulated. */
-function computeSuccessChance(player: PlayerCharacter, choice: ChoiceDef, opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach): number {
+/** The one success-chance formula every touch resolves against — shared by the UI's choice preview, background auto-selection, and the actual outcome roll, so what a player sees is exactly what's simulated. `fitBonus` is the small, bounded team-scheme fit nudge (see schemeEngine.ts) — real, but never dominant next to actual skill. */
+function computeSuccessChance(player: PlayerCharacter, choice: ChoiceDef, opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach, fitBonus = 0): number {
   const skillVal = player.skills[choice.skillKey];
   const weight = approachSkillWeight(approach, choice);
   const oppFactor = choice.context === 'defense' ? opponentStrength : defenderSkill;
-  return clamp(Math.round((choice.basePct + (skillVal - oppFactor) / 2.2) * weight + player.attributes.confidence / 14 - player.fatigue / 9 + momentum / 3), 8, 95);
+  return clamp(Math.round((choice.basePct + (skillVal - oppFactor) / 2.2) * weight + player.attributes.confidence / 14 - player.fatigue / 9 + momentum / 3 + fitBonus), 8, 95);
 }
 
 /** Realistic points-per-attempt for each effect — used to weigh a choice by actual scoring value, not raw success chance (a 66%-to-complete pass is not "better" than a 45%-to-make three the way raw percentage alone would suggest). Assists get a real, non-zero weight so playmaking stays part of the mix, just not treated as worth more than it is to YOUR own box score. */
@@ -219,16 +220,16 @@ function pointValueEstimate(choice: ChoiceDef): number {
 }
 
 /** A competent rostered player doesn't deliberately pick their worst option — background (non-personal) touches pick by expected scoring value (successChance × realistic point value), same as a real player reading the game, instead of a uniform-random pick that was silently tanking ambient production. */
-function pickBackgroundChoice(player: PlayerCharacter, pool: ChoiceDef[], opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach): ChoiceDef {
+function pickBackgroundChoice(player: PlayerCharacter, pool: ChoiceDef[], opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach, fitBonus = 0): ChoiceDef {
   return pool.reduce((best, c) => {
-    const bestEv = (computeSuccessChance(player, best, opponentStrength, defenderSkill, momentum, approach) / 100) * pointValueEstimate(best);
-    const cEv = (computeSuccessChance(player, c, opponentStrength, defenderSkill, momentum, approach) / 100) * pointValueEstimate(c);
+    const bestEv = (computeSuccessChance(player, best, opponentStrength, defenderSkill, momentum, approach, fitBonus) / 100) * pointValueEstimate(best);
+    const cEv = (computeSuccessChance(player, c, opponentStrength, defenderSkill, momentum, approach, fitBonus) / 100) * pointValueEstimate(c);
     return cEv > bestEv ? c : best;
   }, pool[0]);
 }
 
-function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach, box: GameBoxLine): TouchResult {
-  const successChance = computeSuccessChance(player, choice, opponentStrength, defenderSkill, momentum, approach);
+function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach, box: GameBoxLine, fitBonus = 0): TouchResult {
+  const successChance = computeSuccessChance(player, choice, opponentStrength, defenderSkill, momentum, approach, fitBonus);
   const succeeded = chance(rng, successChance / 100);
   let pointsScored = 0;
   let log = '';
@@ -321,6 +322,7 @@ export function* playGame(rng: RngFn, world: WorldState, player: PlayerCharacter
   const log: string[] = [];
   const defender = findPrimaryDefender(world, player, opponent);
   const defenderName = defender ? `${defender.firstName} ${defender.lastName}` : 'their defense';
+  const fitBonus = schemeFitSuccessBonus(player, playerTeam.scheme);
 
   const touchShift = approachTouchShift(approach);
   const offTouches = Math.max(2, touchesForRole(player.role) + touchShift);
@@ -372,7 +374,7 @@ export function* playGame(rng: RngFn, world: WorldState, player: PlayerCharacter
           id: c.id,
           label: c.label,
           icon: c.icon,
-          successChance: computeSuccessChance(player, c, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach),
+          successChance: computeSuccessChance(player, c, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach, fitBonus),
         }));
         const moment: GameMoment = {
           index: momentIndex,
@@ -387,7 +389,7 @@ export function* playGame(rng: RngFn, world: WorldState, player: PlayerCharacter
         };
         const pickedId = yield { type: 'moment', moment };
         const chosen = pool.find((c) => c.id === pickedId) ?? pool[0];
-        const result = resolveTouch(rng, player, chosen, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach, box);
+        const result = resolveTouch(rng, player, chosen, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach, box, fitBonus);
         log.push(result.log);
         myScore += result.pointsScored;
         momentum = clamp(momentum + (result.succeeded ? 3 : -3), -10, 10);
@@ -404,8 +406,8 @@ export function* playGame(rng: RngFn, world: WorldState, player: PlayerCharacter
           },
         };
       } else {
-        const chosen = pickBackgroundChoice(player, pool, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach);
-        const result = resolveTouch(rng, player, chosen, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach, box);
+        const chosen = pickBackgroundChoice(player, pool, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach, fitBonus);
+        const result = resolveTouch(rng, player, chosen, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach, box, fitBonus);
         myScore += result.pointsScored;
         momentum = clamp(momentum + (result.succeeded ? 1 : -1) * 0.5, -10, 10);
       }

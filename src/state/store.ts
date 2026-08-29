@@ -30,6 +30,9 @@ import {
   type InterviewTrigger, type InterviewPrompt, type InterviewResponseOption,
 } from '../engine/interviewEngine';
 import { generateBuzzPost, pushBuzz, detectStatLineMilestone, type BuzzContext } from '../engine/buzzEngine';
+import { onJoinedNewTeam, applyCoachTrust, applyTeammateChemistry, maybeTradePlayer } from '../engine/relationshipEngine';
+import { maybeTriggerOffCourtEvent, resolveOffCourtEvent as resolveOffCourtEventEngine, type OffCourtEventPrompt } from '../engine/offCourtEngine';
+import { computeLegacyCase } from '../engine/legacyEngine';
 import type { Award } from '../engine/types';
 
 export type ScreenId = 'menu' | 'creation' | 'home' | 'roster' | 'rankings' | 'history' | 'buzz' | 'recruiting' | 'draft' | 'proCareer';
@@ -67,6 +70,7 @@ interface StoreState {
   pendingInterview: InterviewPrompt | null;
   agentPool: Agent[];
   tournamentReveal: TournamentReveal | null;
+  pendingOffCourtEvent: OffCourtEventPrompt | null;
   version: number;
 
   startNewCareer: (input: CharacterCreationInput) => void;
@@ -102,6 +106,8 @@ interface StoreState {
 
   resolveInterview: (responseId: InterviewResponseOption['id']) => void;
   dismissInterview: () => void;
+
+  resolveOffCourtChoice: (choiceId: string) => void;
 
   saveToSlot: (slot: number) => Promise<void>;
   loadFromSlot: (slot: number) => Promise<void>;
@@ -160,6 +166,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   pendingInterview: null,
   agentPool: [],
   tournamentReveal: null,
+  pendingOffCourtEvent: null,
   version: 0,
 
   bump: () => set((s) => ({ version: s.version + 1 })),
@@ -169,7 +176,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const rng = freshRng();
     const currentYear = 2026;
     const game = createNewCareer(rng, input, currentYear);
-    set({ game, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, pendingInterview: null, agentPool: [], tournamentReveal: null, version: get().version + 1 });
+    set({ game, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, pendingInterview: null, agentPool: [], tournamentReveal: null, pendingOffCourtEvent: null, version: get().version + 1 });
   },
 
   runTryout: () => {
@@ -179,6 +186,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const result = attemptTryout(rng, game.player, game.world);
     if (result?.made) {
       assignRivals(rng, game.world, game.player);
+      onJoinedNewTeam(rng, game.world, game.player);
       const rivalTeamId = game.player.rivals[0] ? (game.world.npcs[game.player.rivals[0].npcId]?.teamId ?? null) : null;
       game.season = startSeason(rng, game.world, game.player, rivalTeamId);
     }
@@ -244,6 +252,11 @@ export const useGameStore = create<StoreState>((set, get) => ({
 
     const prevRole = game.player.role;
     applyRoleProgression(game.player, result.performance, game.world.year);
+    const playerTeam = getTeam(game.world, game.player.teamId);
+    if (playerTeam) {
+      applyCoachTrust(game.player, playerTeam, result);
+      applyTeammateChemistry(game.player, result);
+    }
     noteRivalMeeting(game.player, liveGame.opponentTeamId, game.world, won, result.box.points);
     game.player.fame = Math.min(99, game.player.fame + (result.performance === 'great' ? 3 : result.performance === 'good' ? 1 : 0));
     game.player.ranking = computeRanking(game.player);
@@ -393,11 +406,13 @@ export const useGameStore = create<StoreState>((set, get) => ({
       const team = getTeam(game.world, p.teamId);
       if (team) advanceContractYear(rng, game.world, p, team);
       maybeSignEndorsement(rng, game.world, p);
+      maybeTradePlayer(rng, game.world, p);
       p.age += 1;
       advanceWorldYear(rng, game.world, p);
       resetTrainingWindow(p);
       game.season = startSeason(rng, game.world, p, rivalOpponentTeamId());
-      set({ version: get().version + 1 });
+      const pendingOffCourtEvent = maybeTriggerOffCourtEvent(rng, p);
+      set({ pendingOffCourtEvent, version: get().version + 1 });
       return;
     }
 
@@ -430,6 +445,13 @@ export const useGameStore = create<StoreState>((set, get) => ({
     set({ version: get().version + 1 });
   },
 
+  resolveOffCourtChoice: (choiceId) => {
+    const { game, pendingOffCourtEvent } = get();
+    if (!game || !pendingOffCourtEvent) return;
+    resolveOffCourtEventEngine(game.player, pendingOffCourtEvent, choiceId, game.world.year);
+    set({ pendingOffCourtEvent: null, version: get().version + 1 });
+  },
+
   ensureRecruitingOffers: () => {
     const { game } = get();
     if (!game || game.player.recruitingOffers.length > 0 || game.player.committedSchoolId) return;
@@ -444,6 +466,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     if (!engineCommitToCollege(game.world, game.player, collegeId)) return;
     joinCollegeTeam(game.world, game.player);
     const rng = freshRng();
+    onJoinedNewTeam(rng, game.world, game.player);
     game.player.age += 1;
     advanceWorldYear(rng, game.world, game.player);
     resetTrainingWindow(game.player);
@@ -468,7 +491,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
     resetTrainingWindow(game.player);
     if (next) game.player.level = next;
     game.season = startSeason(rng, game.world, game.player, null);
-    set({ version: get().version + 1 });
+    const pendingOffCourtEvent = maybeTriggerOffCourtEvent(rng, game.player);
+    set({ pendingOffCourtEvent, version: get().version + 1 });
   },
 
   chooseStayOverseas: () => {
@@ -483,7 +507,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
     addHistory(game.player, game.world.year, `${game.player.firstName} chose to stay overseas for another season.`, false);
     resetTrainingWindow(game.player);
     game.season = startSeason(rng, game.world, game.player, null);
-    set({ version: get().version + 1 });
+    const pendingOffCourtEvent = maybeTriggerOffCourtEvent(rng, game.player);
+    set({ pendingOffCourtEvent, version: get().version + 1 });
   },
 
   resolveDraftNight: () => {
@@ -503,6 +528,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
       advanceWorldYear(rng, game.world, game.player);
       const team = getTeam(game.world, game.player.teamId);
       if (team) signContract(rng, game.world, game.player, team);
+      onJoinedNewTeam(rng, game.world, game.player);
       resetTrainingWindow(game.player);
       game.season = startSeason(rng, game.world, game.player, null);
       pendingInterview = generateInterview(rng, 'milestone', 'draft');
@@ -515,7 +541,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const { game } = get();
     if (!game) return;
     game.player.retired = true;
-    addHistory(game.player, game.world.year, `${game.player.firstName} announced their retirement from professional basketball.`, true);
+    game.player.legacyCase = computeLegacyCase(game.player);
+    addHistory(game.player, game.world.year, `${game.player.firstName} announced their retirement from professional basketball — ${game.player.legacyCase.headline}.`, true);
     set({ version: get().version + 1 });
   },
 
@@ -558,7 +585,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   loadFromSlot: async (slot) => {
     const loaded = await dbLoad(slot);
     if (!loaded) return;
-    set({ game: loaded, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, pendingInterview: null, agentPool: [], tournamentReveal: null, version: get().version + 1 });
+    set({ game: loaded, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, pendingInterview: null, agentPool: [], tournamentReveal: null, pendingOffCourtEvent: null, version: get().version + 1 });
   },
   deleteSlot: async (slot) => {
     await dbDelete(slot);

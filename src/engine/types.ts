@@ -203,6 +203,58 @@ export interface Rival {
   meetings: string[];
 }
 
+/** A notable teammate on the player's CURRENT roster — reassigned every time the player joins a new team (unlike Rival, which persists across the whole career). Chemistry moves with real in-game behavior: sharing the ball and winning together grows it, hero-balling and losing erodes it. */
+export interface Teammate {
+  npcId: string;
+  name: string;
+  originText: string;
+  /** 0-99. */
+  chemistry: number;
+  /** Running flavor log of notable moments, most recent last. */
+  log: string[];
+}
+
+export type TeamScheme = 'paceAndSpace' | 'grindItOut' | 'postUp' | 'runAndGun' | 'balanced';
+
+export const TEAM_SCHEME_LABELS: Record<TeamScheme, string> = {
+  paceAndSpace: 'Pace & Space',
+  grindItOut: 'Grind It Out',
+  postUp: 'Post-Up Heavy',
+  runAndGun: 'Run & Gun',
+  balanced: 'Balanced',
+};
+
+export const TEAM_SCHEME_DESCRIPTIONS: Record<TeamScheme, string> = {
+  paceAndSpace: 'Spread the floor and shoot threes — rewards shooting and ball handling.',
+  grindItOut: 'Half-court, defense-first basketball — rewards defense and IQ.',
+  postUp: 'Feed the block and crash the glass — rewards finishing and rebounding.',
+  runAndGun: 'Push every possession — rewards speed and passing.',
+  balanced: "No dominant identity — doesn't especially reward or punish any style.",
+};
+
+export type HofVerdict = 'firstBallot' | 'inducted' | 'onTheBubble' | 'longShot' | 'notEnough';
+
+export interface LegacyPillar {
+  label: string;
+  met: boolean;
+  detail: string;
+}
+
+/** Computed once, at retirement — a real verdict off actual career totals (see legacyEngine.ts), not flavor text. */
+export interface LegacyCase {
+  hofPercent: number;
+  verdict: HofVerdict;
+  headline: string;
+  pillars: LegacyPillar[];
+  yearsPlayed: number;
+  careerPpg: number;
+  careerRpg: number;
+  careerApg: number;
+  championships: number;
+  mvps: number;
+  allLeagueCount: number;
+}
+
 /** A basketball-playing entity — used for both the player and every NPC in the world, so scouting/opponent generation and the player's own career run through identical math. */
 export interface Athlete {
   id: string;
@@ -261,6 +313,13 @@ export interface PlayerCharacter extends Athlete {
   history: HistoryEntry[];
   buzzFeed: BuzzPost[];
   rivals: Rival[];
+  teammates: Teammate[];
+  /** 0-99 — how much your CURRENT coach trusts you, separate from the short-term `form` role-progression accumulator. Builds slowly over a real tenure; resets to a neutral baseline whenever you join a new team/coach. Sustained low trust raises real trade risk. */
+  coachTrust: number;
+  /** Running flavor log of notable coach-trust swings, most recent last. */
+  coachTrustLog: string[];
+  /** Set once, the moment the player retires — see legacyEngine.ts. */
+  legacyCase: LegacyCase | null;
   /** Which school/club/team name the player currently represents, for display (teamId already covers lookups, this survives after a team is gone from the world e.g. after graduating). */
   currentTeamName: string;
   currentSchoolName: string | null;
@@ -301,6 +360,8 @@ export interface Team {
   coachName: string;
   /** 0-99, raises this team's average performance in game sim. */
   strength: number;
+  /** This team's tactical identity — rewards a real subset of skills over others. See schemeEngine.ts. */
+  scheme: TeamScheme;
 }
 
 export interface Conference {

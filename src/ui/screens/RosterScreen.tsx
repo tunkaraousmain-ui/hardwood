@@ -6,11 +6,21 @@ import { remainingBudget } from '../../engine/trainingEngine';
 import { canHaveAgent } from '../../engine/agentEngine';
 import { totalAnnualIncome } from '../../engine/contractEngine';
 import { getTeam, teamRoster } from '../../engine/worldQuery';
+import { computeSchemeFit, schemeFitLabel } from '../../engine/schemeEngine';
+import { TEAM_SCHEME_LABELS, TEAM_SCHEME_DESCRIPTIONS } from '../../engine/types';
 import { Card, Pill, SectionTitle, StatBar, SecondaryButton } from '../components/Card';
 import { PlayerHeader } from '../components/PlayerHeader';
 
 function formatMoney(n: number): string {
   return `$${n.toLocaleString()}`;
+}
+
+function coachTrustLabel(trust: number): string {
+  if (trust >= 80) return 'Believes in You';
+  if (trust >= 60) return 'Trusted';
+  if (trust >= 35) return 'Building';
+  if (trust >= 15) return 'Skeptical';
+  return 'Distrustful';
 }
 
 export function RosterScreen() {
@@ -144,6 +154,15 @@ export function RosterScreen() {
       {team && (
         <Card>
           <SectionTitle icon="👥">{team.name} Roster</SectionTitle>
+          <div className="rounded-xl bg-[var(--bg-tint)] px-3 py-2.5 mb-3">
+            <div className="flex items-center justify-between mb-0.5">
+              <div className="text-xs font-bold">{TEAM_SCHEME_LABELS[team.scheme]}</div>
+              <Pill tone={computeSchemeFit(p, team.scheme) >= 0.15 ? 'gold' : computeSchemeFit(p, team.scheme) <= -0.15 ? 'bad' : undefined}>
+                {schemeFitLabel(computeSchemeFit(p, team.scheme))}
+              </Pill>
+            </div>
+            <div className="text-[10px] text-[var(--ink-faint)]">{TEAM_SCHEME_DESCRIPTIONS[team.scheme]}</div>
+          </div>
           <div className="flex flex-col gap-1.5">
             {roster.map((a) => (
               <div key={a.id} className="flex items-center justify-between text-xs py-1">
@@ -157,6 +176,39 @@ export function RosterScreen() {
               </div>
             ))}
           </div>
+        </Card>
+      )}
+
+      {team && (
+        <Card>
+          <SectionTitle icon="🤝">Coach & Locker Room</SectionTitle>
+          <div className="mb-1 flex items-center justify-between">
+            <div className="text-xs font-semibold">Coach {team.coachName}</div>
+            <span className="text-[10px] font-bold text-[var(--ink-faint)]">{coachTrustLabel(p.coachTrust)}</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-[var(--bg-tint)] overflow-hidden mb-1.5">
+            <div className="h-full bg-gradient-to-r from-[var(--wood)] to-[var(--gold)] rounded-full" style={{ width: `${p.coachTrust}%` }} />
+          </div>
+          {p.coachTrustLog.length > 0 && (
+            <div className="text-[10px] text-[var(--ink-faint)] italic mb-3">{p.coachTrustLog[p.coachTrustLog.length - 1]}</div>
+          )}
+
+          {p.teammates.length > 0 && (
+            <div className="flex flex-col gap-3 pt-3 border-t border-[var(--border-soft)]">
+              {p.teammates.map((t) => (
+                <div key={t.npcId}>
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="text-xs font-semibold">{t.name}</div>
+                    <span className="text-[10px] tabular-nums text-[var(--ink-faint)]">{t.chemistry}/99</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[var(--bg-tint)] overflow-hidden mb-1">
+                    <div className="h-full bg-gradient-to-r from-[var(--wood)] to-[var(--accent)] rounded-full" style={{ width: `${t.chemistry}%` }} />
+                  </div>
+                  <div className="text-[10px] text-[var(--ink-faint)] italic">{t.log.length > 0 ? t.log[t.log.length - 1] : t.originText}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       )}
 

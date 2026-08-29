@@ -17,14 +17,15 @@ function makePlayer(overall: number, ppg: number): PlayerCharacter {
     appearance: { skinTone: '#000', hairColor: '#000', hairStyle: 'x' },
     wealthTier: 'middleClass', fame: 50, programTier: null, intlAccessTier: null, tryoutAttempts: 0, money: 0,
     contract: null, endorsements: [], nilDeals: [], agent: null, scoutInterests: [], awards: [],
-    history: [], buzzFeed: [], rivals: [], currentTeamName: 'x', currentSchoolName: null,
+    history: [], buzzFeed: [], rivals: [], teammates: [], coachTrust: 50, coachTrustLog: [], legacyCase: null,
+    currentTeamName: 'x', currentSchoolName: null,
     recruitingOffers: [], committedSchoolId: null, draftEligible: true, declaredForDraft: true, targetTeamId: null,
     trainingGainsThisWindow: {},
   };
 }
 
 function makeTeam(tier: 'proElite' | 'proMid' | 'proSmall'): Team {
-  return { id: 't1', name: 'Test', city: 'X', division: 'pro', tier, conferenceId: 'c1', wins: 0, losses: 0, roster: [], coachName: 'Coach', strength: 60 };
+  return { id: 't1', name: 'Test', city: 'X', division: 'pro', tier, conferenceId: 'c1', wins: 0, losses: 0, roster: [], coachName: 'Coach', strength: 60, scheme: 'balanced' };
 }
 
 describe('contracts are uncapped and performance/market driven', () => {

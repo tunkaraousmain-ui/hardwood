@@ -6,6 +6,7 @@ import { HS_LEVELS, COLLEGE_LEVELS } from './types';
 import { generateNpc, type TalentTier } from './athleteGen';
 import { randomCity, randomCoachName, randomMascot, randomSchoolName } from './names';
 import { INTERNATIONAL_COUNTRIES } from './names';
+import { randomScheme } from './schemeEngine';
 
 const HS_CONFERENCE_SIZE = 8;
 const HS_ROSTER_PER_GRADE = 3;
@@ -37,6 +38,7 @@ function buildHsTeam(rng: RngFn, currentYear: number, conferenceId: string): { t
     roster: [],
     coachName: randomCoachName(rng),
     strength: randInt(rng, 35, 70),
+    scheme: randomScheme(rng),
   };
   const athletes: Athlete[] = [];
   HS_LEVELS.forEach((level, gradeIndex) => {
@@ -66,6 +68,7 @@ function buildCollegeTeam(rng: RngFn, currentYear: number, tier: RecruitingProgr
     roster: [],
     coachName: randomCoachName(rng),
     strength: tier === 'blueblood' ? randInt(rng, 75, 95) : tier === 'power' ? randInt(rng, 60, 80) : tier === 'midMajor' ? randInt(rng, 45, 65) : randInt(rng, 30, 50),
+    scheme: randomScheme(rng),
   };
   const athletes: Athlete[] = [];
   const perGrade = Math.ceil(COLLEGE_ROSTER_SIZE / COLLEGE_LEVELS.length);
@@ -96,6 +99,7 @@ function buildProTeam(rng: RngFn, currentYear: number, tier: 'proElite' | 'proMi
     roster: [],
     coachName: randomCoachName(rng),
     strength: tier === 'proElite' ? randInt(rng, 78, 96) : tier === 'proMid' ? randInt(rng, 58, 80) : randInt(rng, 38, 62),
+    scheme: randomScheme(rng),
   };
   const athletes: Athlete[] = [];
   for (let i = 0; i < PRO_ROSTER_SIZE; i++) {
@@ -128,6 +132,7 @@ function buildIntlClub(rng: RngFn, currentYear: number): { team: Team; athletes:
     roster: [],
     coachName: randomCoachName(rng),
     strength: randInt(rng, 45, 90),
+    scheme: randomScheme(rng),
   };
   const athletes: Athlete[] = [];
   for (let i = 0; i < INTL_ACADEMY_PER_CLUB; i++) {

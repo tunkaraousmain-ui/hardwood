@@ -7,6 +7,8 @@ import { scoutInterestQuote, coachPerformanceQuote } from '../../engine/dialogue
 import { createRng } from '../../engine/rng';
 import { Card, Pill, PrimaryButton, SecondaryButton, ordinal } from '../components/Card';
 import { BracketTrack } from '../components/BracketTrack';
+import { computeSchemeFit, schemeFitLabel } from '../../engine/schemeEngine';
+import { TEAM_SCHEME_LABELS } from '../../engine/types';
 
 function formatMoney(n: number): string {
   return `$${n.toLocaleString()}`;
@@ -135,13 +137,22 @@ export function RecruitOrDeclarePanel() {
       {p.recruitingOffers.length > 0 && (
         <div className="flex flex-col gap-2 mb-4">
           <div className="text-[10px] uppercase tracking-wide font-bold text-[var(--ink-faint)]">Scholarship Offers</div>
-          {p.recruitingOffers.map((o) => (
-            <button key={o.collegeId} onClick={() => chooseCommit(o.collegeId)} className="text-left px-3 py-2.5 rounded-xl bg-[var(--bg-tint)] border border-[var(--border-soft)]">
-              <div className="text-sm font-bold">{o.collegeName}</div>
-              <div className="text-[10px] text-[var(--ink-faint)] capitalize mb-1">{o.tier} · {formatMoney(o.scholarshipValue)}/yr scholarship</div>
-              <div className="text-[10px] text-[var(--ink-soft)] italic">"{o.visitNote}"</div>
-            </button>
-          ))}
+          {p.recruitingOffers.map((o) => {
+            const school = getTeam(game.world, o.collegeId);
+            const fit = school ? computeSchemeFit(p, school.scheme) : 0;
+            return (
+              <button key={o.collegeId} onClick={() => chooseCommit(o.collegeId)} className="text-left px-3 py-2.5 rounded-xl bg-[var(--bg-tint)] border border-[var(--border-soft)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-sm font-bold">{o.collegeName}</div>
+                  {school && <Pill tone={fit >= 0.15 ? 'gold' : undefined}>{schemeFitLabel(fit)}</Pill>}
+                </div>
+                <div className="text-[10px] text-[var(--ink-faint)] capitalize mb-1">
+                  {o.tier} · {formatMoney(o.scholarshipValue)}/yr scholarship{school ? ` · ${TEAM_SCHEME_LABELS[school.scheme]} scheme` : ''}
+                </div>
+                <div className="text-[10px] text-[var(--ink-soft)] italic">"{o.visitNote}"</div>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -266,6 +277,64 @@ export function ProOffseasonPanel() {
         <PrimaryButton onClick={continueSeason}>Continue to Next Season</PrimaryButton>
         {p.age >= 30 && <SecondaryButton onClick={retire}>Retire</SecondaryButton>}
       </div>
+    </Card>
+  );
+}
+
+const HOF_VERDICT_TONE: Record<string, 'gold' | 'good' | 'accent' | undefined> = {
+  firstBallot: 'gold',
+  inducted: 'gold',
+  onTheBubble: 'accent',
+  longShot: undefined,
+  notEnough: undefined,
+};
+
+export function LegacyPanel() {
+  const game = useGameStore((s) => s.game)!;
+  const exitToMenu = useGameStore((s) => s.exitToMenu);
+  const p = game.player;
+  const legacy = p.legacyCase;
+  if (!legacy) return null;
+
+  return (
+    <Card className="border-[var(--gold)]/40">
+      <div className="text-[10px] uppercase tracking-widest font-bold text-[var(--gold)] mb-1">🏛️ Career Retrospective</div>
+      <div className="text-xl font-black mb-1" style={{ fontFamily: 'var(--font-display)' }}>{p.firstName} {p.lastName}</div>
+      <div className="flex items-center gap-2 mb-3">
+        <Pill tone={HOF_VERDICT_TONE[legacy.verdict]}>{legacy.headline}</Pill>
+        <Pill>{legacy.hofPercent}% HOF Case</Pill>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 mb-4">
+        <div className="rounded-xl bg-[var(--bg-tint)] px-2.5 py-2 text-center">
+          <div className="text-sm font-black">{legacy.careerPpg.toFixed(1)}</div>
+          <div className="text-[9px] uppercase tracking-wide text-[var(--ink-faint)]">Career PPG</div>
+        </div>
+        <div className="rounded-xl bg-[var(--bg-tint)] px-2.5 py-2 text-center">
+          <div className="text-sm font-black">{legacy.careerRpg.toFixed(1)}</div>
+          <div className="text-[9px] uppercase tracking-wide text-[var(--ink-faint)]">Career RPG</div>
+        </div>
+        <div className="rounded-xl bg-[var(--bg-tint)] px-2.5 py-2 text-center">
+          <div className="text-sm font-black">{legacy.careerApg.toFixed(1)}</div>
+          <div className="text-[9px] uppercase tracking-wide text-[var(--ink-faint)]">Career APG</div>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5 mb-4">
+        <div className="text-[10px] uppercase tracking-wide font-bold text-[var(--ink-faint)]">The Case</div>
+        {legacy.pillars.map((pillar) => (
+          <div key={pillar.label} className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-[var(--bg-tint)]">
+            <span className={pillar.met ? 'font-semibold' : 'text-[var(--ink-faint)]'}>{pillar.met ? '✓' : '—'} {pillar.label}</span>
+            <span className="text-[10px] text-[var(--ink-faint)]">{pillar.detail}</span>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-xs text-[var(--ink-soft)] mb-4">
+        ~{legacy.yearsPlayed} seasons played · {legacy.championships} championship{legacy.championships === 1 ? '' : 's'} · {legacy.mvps} MVP{legacy.mvps === 1 ? '' : 's'} · {legacy.allLeagueCount} All-League selection{legacy.allLeagueCount === 1 ? '' : 's'}
+      </p>
+
+      <PrimaryButton onClick={exitToMenu}>Back to Menu</PrimaryButton>
     </Card>
   );
 }
