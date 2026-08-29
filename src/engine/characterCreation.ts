@@ -90,6 +90,7 @@ export function createNewCareer(rng: RngFn, input: CharacterCreationInput, curre
     contract: null,
     endorsements: [],
     history: [],
+    buzzFeed: [],
     rivals: [],
     currentTeamName: '',
     currentSchoolName: null,

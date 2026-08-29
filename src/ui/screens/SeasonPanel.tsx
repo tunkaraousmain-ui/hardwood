@@ -3,6 +3,7 @@ import { APPROACHES } from '../../engine/gameSimEngine';
 import { nextUnplayedGame, computePpg } from '../../engine/seasonEngine';
 import { getTeam } from '../../engine/worldQuery';
 import { Card, Pill, PrimaryButton, SecondaryButton } from '../components/Card';
+import { BracketTrack } from '../components/BracketTrack';
 
 export function SeasonPanel() {
   const game = useGameStore((s) => s.game)!;
@@ -66,17 +67,51 @@ export function SeasonPanel() {
 
     const result = liveGame.event.result;
     const perfLabel = { great: 'Standout Performance', good: 'Solid Performance', ok: 'Decent Performance', poor: 'Rough Outing' }[result.performance];
+
+    // The bracket game just played is still the next-unplayed one — finishGame() (fired by
+    // the Continue button below) is what records it and advances the bracket, so this is
+    // still the pre-result bracket state: correct round label, correct "is this the final".
+    const justPlayedScheduled = nextUnplayedGame(season);
+    const bracketNow = season.bracket;
+    const isPlayoffResult = !!(justPlayedScheduled?.isPlayoff && bracketNow);
+    const isChampionshipGame = !!(bracketNow && bracketNow.currentRound === bracketNow.totalRounds);
+
+    let headline = result.won ? 'Victory' : 'Defeat';
+    let headlineTone = result.won ? 'text-[var(--good)]' : 'text-[var(--bad)]';
+    let bannerClass: string | undefined;
+    let stakesLine: string | null = null;
+    if (isPlayoffResult && bracketNow) {
+      if (result.won && isChampionshipGame) {
+        headline = '🏆 CHAMPIONS';
+        headlineTone = 'text-[var(--gold)]';
+        bannerClass = 'border-[var(--gold)]/60';
+        stakesLine = `${team.name} win the ${season.phase === 'playoffs' ? 'title' : 'conference tournament'}!`;
+      } else if (result.won) {
+        headline = 'Advancing';
+        headlineTone = 'text-[var(--gold)]';
+        bannerClass = 'border-[var(--gold)]/40';
+        stakesLine = `${bracketNow.roundLabel} win — moving on.`;
+      } else {
+        headline = 'Eliminated';
+        headlineTone = 'text-[var(--bad)]';
+        bannerClass = 'border-[var(--bad)]/40';
+        stakesLine = `Season over — lost in the ${bracketNow.roundLabel}.`;
+      }
+    }
+
     return (
-      <Card>
+      <Card className={bannerClass}>
+        {isPlayoffResult && headline === '🏆 CHAMPIONS' && <div className="text-center text-4xl mb-1">🏆🎉🏆</div>}
         <div className="flex items-center justify-between mb-1">
-          <div className={`text-lg font-black ${result.won ? 'text-[var(--good)]' : 'text-[var(--bad)]'}`} style={{ fontFamily: 'var(--font-display)' }}>
-            {result.won ? 'Victory' : 'Defeat'} · {result.homeScore}-{result.awayScore}
+          <div className={`text-lg font-black ${headlineTone}`} style={{ fontFamily: 'var(--font-display)' }}>
+            {headline} · {result.homeScore}-{result.awayScore}
           </div>
           <div className="flex flex-col items-end shrink-0">
             <span className="text-xl font-black tabular-nums">{result.rating.toFixed(1)}</span>
             <span className="text-[9px] uppercase text-[var(--ink-faint)] font-semibold">Rating</span>
           </div>
         </div>
+        {stakesLine && <div className="text-xs font-semibold mb-1" style={{ color: isPlayoffResult && !result.won ? 'var(--bad)' : 'var(--gold)' }}>{stakesLine}</div>}
         <div className="flex items-center gap-2 mb-3">
           <span className="text-xs text-[var(--ink-faint)]">{perfLabel}</span>
           {result.playerOfTheGame && <Pill tone="gold">⭐ Player of the Game</Pill>}
@@ -99,9 +134,13 @@ export function SeasonPanel() {
   const scheduled = nextUnplayedGame(season);
   const ppg = computePpg(p.seasonStats);
   const bracket = season.bracket;
+  const inLiveBracket = bracket && !bracket.playerEliminated && !bracket.championTeamId;
+  const opponent = scheduled?.isPlayoff
+    ? getTeam(game.world, scheduled.homeTeamId === p.teamId ? scheduled.awayTeamId : scheduled.homeTeamId)
+    : null;
 
   return (
-    <Card>
+    <Card className={inLiveBracket ? 'border-[var(--gold)]/40' : bracket?.championTeamId === team.id ? 'border-[var(--gold)]/60' : undefined}>
       <div className="flex items-center justify-between mb-3">
         <div>
           <div className="text-[10px] uppercase tracking-widest font-bold text-[var(--ink-faint)]">{team.name}</div>
@@ -109,10 +148,29 @@ export function SeasonPanel() {
         </div>
         <Pill tone={p.role === 'starter' ? 'good' : undefined}>{p.role === 'starter' ? 'Starter' : p.role === 'rotation' ? 'Rotation' : 'Bench'}</Pill>
       </div>
-      {bracket && !bracket.playerEliminated && !bracket.championTeamId && (
-        <div className="mb-3"><Pill tone="gold">{season.phase === 'playoffs' ? 'Playoffs' : 'Conference Tournament'} · {bracket.roundLabel}</Pill></div>
+      {inLiveBracket && (
+        <div className="mb-3">
+          <div className="flex items-center gap-2 mb-2">
+            <Pill tone="gold">{season.phase === 'playoffs' ? 'Playoffs' : 'Conference Tournament'} · #{bracket.mySeed + 1} Seed</Pill>
+          </div>
+          <BracketTrack currentRound={bracket.currentRound} totalRounds={bracket.totalRounds} eliminated={false} championed={false} />
+          {opponent && (
+            <div className="rounded-xl bg-[var(--bg-tint)] px-3 py-2 mt-2">
+              <div className="text-[9px] uppercase tracking-wide font-bold text-[var(--ink-faint)]">{bracket.roundLabel} vs.</div>
+              <div className="text-sm font-bold">{opponent.name} <span className="font-normal text-[var(--ink-faint)]">({opponent.wins}-{opponent.losses})</span></div>
+            </div>
+          )}
+        </div>
       )}
-      {bracket?.championTeamId === team.id && <div className="mb-3"><Pill tone="gold">🏆 League Champions</Pill></div>}
+      {bracket?.championTeamId === team.id && (
+        <div className="mb-3 text-center py-2">
+          <div className="text-3xl mb-1">🏆</div>
+          <Pill tone="gold">League Champions</Pill>
+        </div>
+      )}
+      {bracket?.playerEliminated && (
+        <div className="mb-3"><Pill tone="bad">Eliminated · {bracket.roundLabel}</Pill></div>
+      )}
       <div className="grid grid-cols-3 gap-2 mb-4">
         <StatTile label="PPG" value={ppg} />
         <StatTile label="GP" value={p.seasonStats.gamesPlayed} />

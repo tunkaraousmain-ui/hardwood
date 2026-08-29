@@ -157,7 +157,8 @@ export function nextLevel(level: Level): Level | null {
   return order[idx + 1];
 }
 
-const BRACKET_ROUND_LABELS = ['First Round', 'Quarterfinals', 'Semifinals', 'Championship'];
+/** One label per round of a 3-round, 8-team bracket — index 0 is round 1, so the final game (round 3) always reads "Championship", never mislabeled as a semifinal. */
+const BRACKET_ROUND_LABELS = ['Quarterfinals', 'Semifinals', 'Championship'];
 /** Standard 8-team bracket seeding: seed 0 faces seed 7, 1 faces 6, etc. */
 const SEED_PAIR_MAP = [7, 6, 5, 4, 3, 2, 1, 0];
 
@@ -204,7 +205,7 @@ export function beginTournament(rng: RngFn, world: WorldState, player: PlayerCha
     return;
   }
   season.phase = isPro ? 'playoffs' : 'conferenceTournament';
-  const bracket: Bracket = { currentRound: 1, totalRounds: 3, roundLabel: BRACKET_ROUND_LABELS[0], championTeamId: null, championTeamName: null, playerEliminated: false };
+  const bracket: Bracket = { currentRound: 1, totalRounds: 3, roundLabel: BRACKET_ROUND_LABELS[0], championTeamId: null, championTeamName: null, playerEliminated: false, mySeed: seed };
   season.bracket = bracket;
   const opponentSeed = SEED_PAIR_MAP[seed] ?? (seed % 2 === 0 ? seed + 1 : seed - 1);
   const peers = conferencePeers(world, team);

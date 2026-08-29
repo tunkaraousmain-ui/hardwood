@@ -179,6 +179,21 @@ export interface HistoryEntry {
   major: boolean;
 }
 
+export type BuzzTrigger = 'breakoutGame' | 'badGame' | 'award' | 'milestone' | 'statLine';
+
+/** A single social-media-style post about the player — the "Buzz" feed, purely reactive flavor driven by real triggers (big games, awards, milestones), not a separate simulation. */
+export interface BuzzPost {
+  id: string;
+  platform: string;
+  handle: string;
+  avatar: string;
+  text: string;
+  likes: number;
+  reposts: number;
+  year: number;
+  trigger: BuzzTrigger;
+}
+
 export interface Rival {
   npcId: string;
   name: string;
@@ -244,6 +259,7 @@ export interface PlayerCharacter extends Athlete {
   scoutInterests: ScoutInterest[];
   awards: Award[];
   history: HistoryEntry[];
+  buzzFeed: BuzzPost[];
   rivals: Rival[];
   /** Which school/club/team name the player currently represents, for display (teamId already covers lookups, this survives after a team is gone from the world e.g. after graduating). */
   currentTeamName: string;
@@ -324,6 +340,8 @@ export interface Bracket {
   championTeamName: string | null;
   /** True once the player's own team is out (lost a round, or never qualified in the first place). */
   playerEliminated: boolean;
+  /** 0-indexed seed (0 = #1 overall) the player's team earned in the field — shown persistently once the bracket starts. */
+  mySeed: number;
 }
 
 export interface Season {

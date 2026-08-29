@@ -29,8 +29,10 @@ import {
   shouldTriggerPostgameInterview, generateInterview, resolveInterviewResponse,
   type InterviewTrigger, type InterviewPrompt, type InterviewResponseOption,
 } from '../engine/interviewEngine';
+import { generateBuzzPost, pushBuzz, detectStatLineMilestone, type BuzzContext } from '../engine/buzzEngine';
+import type { Award } from '../engine/types';
 
-export type ScreenId = 'menu' | 'creation' | 'home' | 'roster' | 'rankings' | 'history' | 'recruiting' | 'draft' | 'proCareer';
+export type ScreenId = 'menu' | 'creation' | 'home' | 'roster' | 'rankings' | 'history' | 'buzz' | 'recruiting' | 'draft' | 'proCareer';
 
 export type PendingDecision =
   | { kind: 'tryout' }
@@ -51,6 +53,10 @@ interface LiveGameSession {
   opponentTeamId: string;
 }
 
+export type TournamentReveal =
+  | { qualified: false; isPro: boolean }
+  | { qualified: true; isPro: boolean; seed: number; roundLabel: string; currentRound: number; totalRounds: number; opponentName: string; opponentRecord: string };
+
 interface StoreState {
   game: GameState | null;
   screen: ScreenId;
@@ -60,6 +66,7 @@ interface StoreState {
   lastDraftPick: ReturnType<typeof playerDraftResult>;
   pendingInterview: InterviewPrompt | null;
   agentPool: Agent[];
+  tournamentReveal: TournamentReveal | null;
   version: number;
 
   startNewCareer: (input: CharacterCreationInput) => void;
@@ -80,6 +87,7 @@ interface StoreState {
   pendingDecision: () => PendingDecision;
   continueSeason: () => void;
   startTournament: () => void;
+  dismissTournamentReveal: () => void;
   ensureRecruitingOffers: () => void;
   chooseCommit: (collegeId: string) => void;
   chooseDeclare: () => void;
@@ -105,10 +113,41 @@ function freshRng(seed?: number): RngFn {
   return createRng(seed ?? (Date.now() ^ Math.floor(Math.random() * 1e9)));
 }
 
-/** Finalizes real, stat-earned awards off the season about to end — must be called while `season.year`/stats are still the just-finished season's, i.e. before startSeason() wipes seasonStats. */
-function finalizeSeasonAwards(rng: RngFn, game: GameState): void {
-  if (!game.season) return;
-  computeSeasonAwards(rng, game.world, game.player, game.season.year);
+/** Pushes one flavor post onto the player's Buzz feed off a real trigger — see buzzEngine.ts. */
+function pushPlayerBuzz(rng: RngFn, game: GameState, ctx: BuzzContext): void {
+  const post = generateBuzzPost(rng, game.world.year, ctx);
+  game.player.buzzFeed = pushBuzz(game.player.buzzFeed, post);
+}
+
+/** Finalizes real, stat-earned awards off the season about to end — must be called while `season.year`/stats are still the just-finished season's, i.e. before startSeason() wipes seasonStats. Also fires a Buzz post for each award earned. */
+function finalizeSeasonAwards(rng: RngFn, game: GameState): Award[] {
+  if (!game.season) return [];
+  const awards = computeSeasonAwards(rng, game.world, game.player, game.season.year);
+  for (const award of awards) {
+    pushPlayerBuzz(rng, game, { trigger: 'award', playerName: game.player.firstName, awardLabel: award.label });
+  }
+  return awards;
+}
+
+/** Builds the "who's next" reveal shown at tournament qualification and after every round win — reads the freshly-appended bracket game off the schedule, so call this right after beginTournament()/advanceBracket() append one. */
+function buildTournamentReveal(game: GameState): TournamentReveal | null {
+  const bracket = game.season?.bracket;
+  if (!bracket || !game.season) return null;
+  const scheduled = nextUnplayedGame(game.season);
+  if (!scheduled) return null;
+  const opponentId = scheduled.homeTeamId === game.player.teamId ? scheduled.awayTeamId : scheduled.homeTeamId;
+  const opponent = getTeam(game.world, opponentId);
+  if (!opponent) return null;
+  return {
+    qualified: true,
+    isPro: game.player.level === 'pro',
+    seed: bracket.mySeed,
+    roundLabel: bracket.roundLabel,
+    currentRound: bracket.currentRound,
+    totalRounds: bracket.totalRounds,
+    opponentName: opponent.name,
+    opponentRecord: `${opponent.wins}-${opponent.losses}`,
+  };
 }
 
 export const useGameStore = create<StoreState>((set, get) => ({
@@ -120,6 +159,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   lastDraftPick: null,
   pendingInterview: null,
   agentPool: [],
+  tournamentReveal: null,
   version: 0,
 
   bump: () => set((s) => ({ version: s.version + 1 })),
@@ -129,7 +169,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const rng = freshRng();
     const currentYear = 2026;
     const game = createNewCareer(rng, input, currentYear);
-    set({ game, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, pendingInterview: null, agentPool: [], version: get().version + 1 });
+    set({ game, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, pendingInterview: null, agentPool: [], tournamentReveal: null, version: get().version + 1 });
   },
 
   runTryout: () => {
@@ -222,8 +262,23 @@ export const useGameStore = create<StoreState>((set, get) => ({
     let interview: { trigger: InterviewTrigger; milestoneKind?: 'draft' | 'firstStart' | 'championship' } | null = null;
     const postgameTrigger = shouldTriggerPostgameInterview(game.player.fame, result.performance);
     if (postgameTrigger) interview = { trigger: postgameTrigger };
-    if (prevRole !== 'starter' && game.player.role === 'starter') interview = { trigger: 'milestone', milestoneKind: 'firstStart' };
+    if (prevRole !== 'starter' && game.player.role === 'starter') {
+      interview = { trigger: 'milestone', milestoneKind: 'firstStart' };
+      pushPlayerBuzz(rng, game, { trigger: 'milestone', playerName: game.player.firstName, milestoneKind: 'firstStart', teamName: game.player.currentTeamName });
+    }
 
+    // One Buzz post per game, most-newsworthy angle wins — a real stat-line milestone beats
+    // a generic "great game" note, which beats a rough-night dig.
+    const statMilestone = detectStatLineMilestone(result.box);
+    if (statMilestone) {
+      pushPlayerBuzz(rng, game, { trigger: 'statLine', playerName: game.player.firstName, points: result.box.points, rebounds: result.box.rebounds, assists: result.box.assists, kind: statMilestone });
+    } else if (result.performance === 'great') {
+      pushPlayerBuzz(rng, game, { trigger: 'breakoutGame', playerName: game.player.firstName, points: result.box.points, rebounds: result.box.rebounds, assists: result.box.assists, won: result.won });
+    } else if (postgameTrigger === 'badGame') {
+      pushPlayerBuzz(rng, game, { trigger: 'badGame', playerName: game.player.firstName, points: result.box.points });
+    }
+
+    let tournamentReveal: TournamentReveal | null = null;
     if (scheduled.isPlayoff && game.season.bracket) {
       advanceBracket(rng, game.world, game.player, game.season, scheduled, won);
       if (game.season.phase === 'offseason') {
@@ -232,14 +287,18 @@ export const useGameStore = create<StoreState>((set, get) => ({
           const team = getTeam(game.world, game.player.teamId);
           if (team) computeChampionshipAward(game.player, game.season.year, team, team.id);
           interview = { trigger: 'milestone', milestoneKind: 'championship' };
+          pushPlayerBuzz(rng, game, { trigger: 'milestone', playerName: game.player.firstName, milestoneKind: 'championship', teamName: game.player.currentTeamName });
         }
+      } else if (won) {
+        // Advanced to a fresh round — line up the next reveal for after this result card.
+        tournamentReveal = buildTournamentReveal(game);
       }
     }
 
     simulateConferenceWeek(freshRng(), game.world, game.season, scheduled.week);
 
     const pendingInterview = interview ? generateInterview(rng, interview.trigger, interview.milestoneKind) : null;
-    set({ liveGame: null, lastGameResult: result, pendingInterview, version: get().version + 1 });
+    set({ liveGame: null, lastGameResult: result, pendingInterview, tournamentReveal, version: get().version + 1 });
   },
 
   sitOutInjuredGame: () => {
@@ -254,6 +313,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const { homeScore, awayScore } = simulateAbstractGame(rng, homeTeam, awayTeam);
     recordGameResult(game.world, game.player, game.season, scheduled, homeScore, awayScore, null, null, []);
 
+    let tournamentReveal: TournamentReveal | null = null;
     if (scheduled.isPlayoff && game.season.bracket) {
       const won = scheduled.homeTeamId === game.player.teamId ? homeScore > awayScore : awayScore > homeScore;
       advanceBracket(rng, game.world, game.player, game.season, scheduled, won);
@@ -263,6 +323,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
           const team = getTeam(game.world, game.player.teamId);
           if (team) computeChampionshipAward(game.player, game.season.year, team, team.id);
         }
+      } else if (won) {
+        tournamentReveal = buildTournamentReveal(game);
       }
     }
 
@@ -270,7 +332,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     tickInjuryRecovery(game.player, 1);
     // A full off day resting the injury clears fatigue out even more than a normal game would.
     game.player.fatigue = Math.round(game.player.fatigue * 0.1);
-    set({ version: get().version + 1 });
+    set({ tournamentReveal, version: get().version + 1 });
   },
 
   pendingDecision: () => {
@@ -309,9 +371,16 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const rng = freshRng();
     const isPro = game.player.level === 'pro';
     beginTournament(rng, game.world, game.player, game.season, isPro);
-    if (game.season.phase === 'offseason') finalizeSeasonAwards(rng, game);
-    set({ version: get().version + 1 });
+    let tournamentReveal: TournamentReveal;
+    if (game.season.phase === 'offseason') {
+      finalizeSeasonAwards(rng, game);
+      tournamentReveal = { qualified: false, isPro };
+    } else {
+      tournamentReveal = buildTournamentReveal(game) ?? { qualified: false, isPro };
+    }
+    set({ tournamentReveal, version: get().version + 1 });
   },
+  dismissTournamentReveal: () => set({ tournamentReveal: null }),
 
   continueSeason: () => {
     const { game } = get();
@@ -437,6 +506,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
       resetTrainingWindow(game.player);
       game.season = startSeason(rng, game.world, game.player, null);
       pendingInterview = generateInterview(rng, 'milestone', 'draft');
+      pushPlayerBuzz(rng, game, { trigger: 'milestone', playerName: game.player.firstName, milestoneKind: 'draft', teamName: game.player.currentTeamName });
     }
     set({ lastDraftPick: pick, pendingInterview, version: get().version + 1 });
   },
@@ -488,7 +558,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
   loadFromSlot: async (slot) => {
     const loaded = await dbLoad(slot);
     if (!loaded) return;
-    set({ game: loaded, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, pendingInterview: null, agentPool: [], version: get().version + 1 });
+    set({ game: loaded, screen: 'home', liveGame: null, lastTryoutResult: null, lastGameResult: null, pendingInterview: null, agentPool: [], tournamentReveal: null, version: get().version + 1 });
   },
   deleteSlot: async (slot) => {
     await dbDelete(slot);

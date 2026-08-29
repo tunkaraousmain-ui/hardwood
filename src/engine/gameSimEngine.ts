@@ -420,8 +420,11 @@ export function* playGame(rng: RngFn, world: WorldState, player: PlayerCharacter
   const awayScore = isHome ? oppScore : myScore;
   const won = myScore > oppScore;
 
-  const performance: GameResultData['performance'] = box.points >= 22 || box.assists + box.points / 2 >= 18 ? 'great' : box.points >= 12 || box.assists >= 6 ? 'good' : box.points >= 4 || box.rebounds + box.assists + box.steals + box.blocks >= 4 ? 'ok' : 'poor';
+  // Performance grade now derives from the SAME rating formula that already weighs
+  // rebounds/assists/steals/blocks/efficiency, not a points-dominant formula of its own —
+  // a monster rebounding or playmaking night earns 'great' just as much as a scoring one.
   const rating = computeGameRating(box, won);
+  const performance: GameResultData['performance'] = rating >= 8 ? 'great' : rating >= 6 ? 'good' : rating >= 4 ? 'ok' : 'poor';
   const playerOfTheGame = rating >= 8.5;
 
   const result: GameResultData = { homeScore, awayScore, won, box, performance, log, rating, playerOfTheGame };

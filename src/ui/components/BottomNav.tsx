@@ -4,6 +4,7 @@ const TABS: { id: ScreenId; label: string; icon: string }[] = [
   { id: 'home', label: 'Home', icon: '🏠' },
   { id: 'roster', label: 'Team', icon: '👥' },
   { id: 'rankings', label: 'Rankings', icon: '📈' },
+  { id: 'buzz', label: 'Buzz', icon: '📱' },
   { id: 'history', label: 'History', icon: '📜' },
 ];
 
@@ -14,13 +15,13 @@ export function BottomNav({ screen, onSelect, onMenu }: { screen: ScreenId; onSe
         <button
           key={t.id}
           onClick={() => onSelect(t.id)}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-semibold ${screen === t.id ? 'text-[var(--accent)]' : 'text-[var(--ink-faint)]'}`}
+          className={`flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-lg text-[10px] font-semibold ${screen === t.id ? 'text-[var(--accent)]' : 'text-[var(--ink-faint)]'}`}
         >
           <span className="text-lg">{t.icon}</span>
           {t.label}
         </button>
       ))}
-      <button onClick={onMenu} className="flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-semibold text-[var(--ink-faint)]">
+      <button onClick={onMenu} className="flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-lg text-[10px] font-semibold text-[var(--ink-faint)]">
         <span className="text-lg">☰</span>
         Menu
       </button>

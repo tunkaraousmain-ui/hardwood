@@ -6,6 +6,7 @@ import { totalAnnualIncome } from '../../engine/contractEngine';
 import { scoutInterestQuote, coachPerformanceQuote } from '../../engine/dialogueEngine';
 import { createRng } from '../../engine/rng';
 import { Card, Pill, PrimaryButton, SecondaryButton, ordinal } from '../components/Card';
+import { BracketTrack } from '../components/BracketTrack';
 
 function formatMoney(n: number): string {
   return `$${n.toLocaleString()}`;
@@ -31,13 +32,72 @@ export function TournamentStartPanel() {
   const startTournament = useGameStore((s) => s.startTournament);
   const p = game.player;
   const isPro = p.level === 'pro';
+  const team = getTeam(game.world, p.teamId);
   return (
-    <Card>
-      <div className="text-lg font-black mb-1" style={{ fontFamily: 'var(--font-display)' }}>Regular Season Complete</div>
+    <Card className="border-[var(--gold)]/40">
+      <div className="text-[10px] uppercase tracking-widest font-bold text-[var(--gold)] mb-1">🏆 {isPro ? 'Playoff Picture' : 'Postseason'}</div>
+      <div className="text-xl font-black mb-1" style={{ fontFamily: 'var(--font-display)' }}>Regular Season Complete</div>
+      <p className="text-sm text-[var(--ink-soft)] mb-1">
+        {p.currentTeamName} closed the year at {team ? `${team.wins}-${team.losses}` : ''}.
+      </p>
       <p className="text-sm text-[var(--ink-soft)] mb-4">
-        {p.currentTeamName} finished {p.teamId ? '' : 'the year'} — time to find out if you're headed to the {isPro ? 'playoffs' : 'conference tournament'}.
+        The field is set. Time to find out if you punched a ticket to the {isPro ? 'playoffs' : 'conference tournament'}.
       </p>
       <PrimaryButton onClick={startTournament}>See Where You Stand</PrimaryButton>
+    </Card>
+  );
+}
+
+function seedHype(seed: number, isPro: boolean): string {
+  const bracketName = isPro ? 'playoffs' : 'tournament';
+  if (seed === 0) return `The #1 seed. Every team in this ${bracketName} is gunning for you.`;
+  if (seed <= 2) return `A top seed — the expectation is you make a real run.`;
+  if (seed <= 4) return `A dangerous middle seed. Nobody wanted to draw you.`;
+  return `The #${seed + 1} seed — nobody's picking you. Prove them wrong.`;
+}
+
+export function TournamentRevealPanel() {
+  const game = useGameStore((s) => s.game)!;
+  const reveal = useGameStore((s) => s.tournamentReveal)!;
+  const dismissTournamentReveal = useGameStore((s) => s.dismissTournamentReveal);
+  const p = game.player;
+
+  if (!reveal.qualified) {
+    return (
+      <Card className="border-[var(--bad)]/30">
+        <div className="text-[10px] uppercase tracking-widest font-bold text-[var(--bad)] mb-1">{reveal.isPro ? 'Playoff Picture' : 'Postseason'}</div>
+        <div className="text-lg font-black mb-2" style={{ fontFamily: 'var(--font-display)' }}>Missed the Cut</div>
+        <p className="text-sm text-[var(--ink-soft)] mb-4">
+          {p.currentTeamName} didn't finish in the top of the conference this year — no {reveal.isPro ? 'playoff' : 'tournament'} run. There's always next season.
+        </p>
+        <PrimaryButton onClick={dismissTournamentReveal}>Continue</PrimaryButton>
+      </Card>
+    );
+  }
+
+  const isFinal = reveal.roundLabel === 'Championship';
+  return (
+    <Card className="border-[var(--gold)]/50">
+      <div className="text-[10px] uppercase tracking-widest font-bold text-[var(--gold)] mb-1">{reveal.isPro ? 'Playoffs' : 'Conference Tournament'} · {reveal.roundLabel}</div>
+      <div className="text-2xl font-black mb-2" style={{ fontFamily: 'var(--font-display)' }}>
+        {isFinal ? '🏆 This Is It' : reveal.currentRound === 1 ? "You're In!" : 'Advancing'}
+      </div>
+      <BracketTrack currentRound={reveal.currentRound} totalRounds={reveal.totalRounds} eliminated={false} championed={false} />
+      {reveal.currentRound === 1 && (
+        <div className="mt-3 mb-3">
+          <Pill tone="gold">#{reveal.seed + 1} Seed</Pill>
+        </div>
+      )}
+      <p className="text-xs text-[var(--ink-faint)] mb-3">{seedHype(reveal.seed, reveal.isPro)}</p>
+      <div className="rounded-xl bg-[var(--bg-tint)] px-3 py-2.5 mb-4">
+        <div className="text-[10px] uppercase tracking-wide font-bold text-[var(--ink-faint)] mb-1">Up Next</div>
+        <div className="text-sm font-bold">{reveal.opponentName}</div>
+        <div className="text-[10px] text-[var(--ink-faint)]">{reveal.opponentRecord}</div>
+      </div>
+      <p className="text-xs text-[var(--ink-soft)] mb-4 font-semibold">
+        {isFinal ? 'Win and you\'re the champion. Lose and the season\'s over.' : 'Win and you keep dancing. Lose and you\'re done.'}
+      </p>
+      <PrimaryButton onClick={dismissTournamentReveal}>Let's Go</PrimaryButton>
     </Card>
   );
 }

@@ -17,7 +17,7 @@ function makePlayer(overall: number, ppg: number): PlayerCharacter {
     appearance: { skinTone: '#000', hairColor: '#000', hairStyle: 'x' },
     wealthTier: 'middleClass', fame: 50, programTier: null, intlAccessTier: null, tryoutAttempts: 0, money: 0,
     contract: null, endorsements: [], nilDeals: [], agent: null, scoutInterests: [], awards: [],
-    history: [], rivals: [], currentTeamName: 'x', currentSchoolName: null,
+    history: [], buzzFeed: [], rivals: [], currentTeamName: 'x', currentSchoolName: null,
     recruitingOffers: [], committedSchoolId: null, draftEligible: true, declaredForDraft: true, targetTeamId: null,
     trainingGainsThisWindow: {},
   };

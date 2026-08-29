@@ -53,6 +53,36 @@ describe('postseason bracket', () => {
     expect(game.season!.phase).toBe('offseason');
   });
 
+  it('the round label reaches "Championship" on the final game, not "Semifinals" (regression for the off-by-one label bug)', () => {
+    const { game, rng } = makeCollegeTeamedGame(209);
+    beginTournament(rng, game.world, game.player, game.season!, false);
+    const bracket = game.season!.bracket!;
+    expect(bracket.roundLabel).toBe('Quarterfinals');
+    expect(bracket.currentRound).toBe(1);
+    expect(typeof bracket.mySeed).toBe('number');
+    const seedAtQualify = bracket.mySeed;
+
+    const round1 = nextUnplayedGame(game.season!)!;
+    recordGameResult(game.world, game.player, game.season!, round1, 100, 80, null, null, []);
+    advanceBracket(rng, game.world, game.player, game.season!, round1, true);
+    expect(bracket.currentRound).toBe(2);
+    expect(bracket.roundLabel).toBe('Semifinals');
+    expect(bracket.mySeed).toBe(seedAtQualify);
+
+    const round2 = nextUnplayedGame(game.season!)!;
+    recordGameResult(game.world, game.player, game.season!, round2, 100, 80, null, null, []);
+    advanceBracket(rng, game.world, game.player, game.season!, round2, true);
+    expect(bracket.currentRound).toBe(3);
+    expect(bracket.roundLabel).toBe('Championship');
+
+    const round3 = nextUnplayedGame(game.season!)!;
+    expect(round3.playoffRound).toBe('Championship');
+    recordGameResult(game.world, game.player, game.season!, round3, 100, 80, null, null, []);
+    advanceBracket(rng, game.world, game.player, game.season!, round3, true);
+    expect(bracket.championTeamId).toBe(game.player.teamId);
+    expect(bracket.roundLabel).toBe('Championship');
+  });
+
   it('losing a round eliminates the player and ends the bracket', () => {
     const { game, rng } = makeCollegeTeamedGame(202);
     beginTournament(rng, game.world, game.player, game.season!, false);
