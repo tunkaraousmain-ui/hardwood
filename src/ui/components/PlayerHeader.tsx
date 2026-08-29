@@ -24,7 +24,7 @@ export function PlayerHeader() {
         <div className="text-[11px] text-[var(--ink-faint)] truncate">{p.currentTeamName || 'Unattached'} · Age {p.age}</div>
       </div>
       <div className="flex flex-col items-end gap-1 shrink-0">
-        <Pill tone="accent">{LEVEL_LABELS[p.level] ?? p.level}</Pill>
+        {p.injury ? <Pill tone="bad">Injured</Pill> : <Pill tone="accent">{LEVEL_LABELS[p.level] ?? p.level}</Pill>}
         <span className="text-[10px] text-[var(--ink-faint)] tabular-nums">OVR {athleteOverall(p)}</span>
       </div>
     </div>

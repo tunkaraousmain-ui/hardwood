@@ -13,12 +13,13 @@ function makePlayer(overall: number, ppg: number): PlayerCharacter {
     attributes: { athleticism: overall, coordination: overall, workEthic: 50, confidence: 50, basketballIq: overall, potential: 99 },
     level: 'pro', teamId: 't1', role: 'starter', form: 0, fatigue: 0,
     seasonStats: emptySeasonStats(), careerStats: { ...emptySeasonStats(), points: ppg * 82, gamesPlayed: 82 },
-    ranking: null, draftStock: null, yearsPro: 3, retired: false,
+    ranking: null, draftStock: null, yearsPro: 3, retired: false, injury: null,
     appearance: { skinTone: '#000', hairColor: '#000', hairStyle: 'x' },
     wealthTier: 'middleClass', fame: 50, programTier: null, intlAccessTier: null, tryoutAttempts: 0, money: 0,
-    contract: null, endorsements: [], history: [], rivals: [], currentTeamName: 'x', currentSchoolName: null,
+    contract: null, endorsements: [], nilDeals: [], agent: null, scoutInterests: [], awards: [],
+    history: [], rivals: [], currentTeamName: 'x', currentSchoolName: null,
     recruitingOffers: [], committedSchoolId: null, draftEligible: true, declaredForDraft: true, targetTeamId: null,
-    trainingGainsThisYear: {},
+    trainingGainsThisWindow: {},
   };
 }
 

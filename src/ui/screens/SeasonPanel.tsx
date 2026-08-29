@@ -11,6 +11,7 @@ export function SeasonPanel() {
   const beginNextGame = useGameStore((s) => s.beginNextGame);
   const chooseMoment = useGameStore((s) => s.chooseMoment);
   const finishGame = useGameStore((s) => s.finishGame);
+  const sitOutInjuredGame = useGameStore((s) => s.sitOutInjuredGame);
   useGameStore((s) => s.version);
 
   const p = game.player;
@@ -22,7 +23,14 @@ export function SeasonPanel() {
       const m = liveGame.event.moment;
       return (
         <Card>
-          <div className="text-[10px] uppercase tracking-widest font-bold text-[var(--ink-faint)] mb-1">Moment {m.index} of {m.total}</div>
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[10px] uppercase tracking-widest font-bold text-[var(--ink-faint)]">Moment {m.index} of {m.total} · Q{m.quarter}</span>
+            <span className="text-[10px] font-bold tabular-nums text-[var(--ink-faint)]">{m.clockLabel}</span>
+          </div>
+          <div className="flex items-center gap-2 mb-2">
+            <Pill tone={m.scoreGapLabel.startsWith('Up') ? 'good' : m.scoreGapLabel.startsWith('Down') ? 'bad' : undefined}>{m.scoreGapLabel}</Pill>
+            <span className="text-[10px] text-[var(--ink-faint)]">Guarded by {m.defenderName}</span>
+          </div>
           <div className="text-base font-black mb-1">{m.situationLabel}</div>
           <p className="text-xs text-[var(--ink-soft)] mb-4">{m.situationBody}</p>
           <div className="grid grid-cols-2 gap-2">
@@ -62,6 +70,7 @@ export function SeasonPanel() {
 
   const scheduled = nextUnplayedGame(season);
   const ppg = computePpg(p.seasonStats);
+  const bracket = season.bracket;
 
   return (
     <Card>
@@ -72,6 +81,10 @@ export function SeasonPanel() {
         </div>
         <Pill tone={p.role === 'starter' ? 'good' : undefined}>{p.role === 'starter' ? 'Starter' : p.role === 'rotation' ? 'Rotation' : 'Bench'}</Pill>
       </div>
+      {bracket && !bracket.playerEliminated && !bracket.championTeamId && (
+        <div className="mb-3"><Pill tone="gold">{season.phase === 'playoffs' ? 'Playoffs' : 'Conference Tournament'} · {bracket.roundLabel}</Pill></div>
+      )}
+      {bracket?.championTeamId === team.id && <div className="mb-3"><Pill tone="gold">🏆 League Champions</Pill></div>}
       <div className="grid grid-cols-3 gap-2 mb-4">
         <StatTile label="PPG" value={ppg} />
         <StatTile label="GP" value={p.seasonStats.gamesPlayed} />
@@ -82,7 +95,13 @@ export function SeasonPanel() {
           Last game: {lastGameResult.won ? 'W' : 'L'} — {lastGameResult.box.points} pts, {lastGameResult.box.assists} ast
         </div>
       )}
-      {scheduled ? (
+      {p.injury ? (
+        <div className="rounded-xl bg-[var(--bad)]/10 border border-[var(--bad)]/30 px-3 py-2.5 mb-2">
+          <div className="text-xs font-bold text-[var(--bad)] mb-1">Out with {p.injury.description}</div>
+          <div className="text-[10px] text-[var(--ink-faint)] mb-3">Expected to miss {p.injury.gamesRemaining} more game{p.injury.gamesRemaining === 1 ? '' : 's'}.</div>
+          {scheduled && <SecondaryButton onClick={sitOutInjuredGame}>Sit This One Out</SecondaryButton>}
+        </div>
+      ) : scheduled ? (
         <>
           <div className="text-[10px] uppercase tracking-wide font-bold text-[var(--ink-faint)] mb-2">Pick Your Approach</div>
           <div className="grid grid-cols-2 gap-2">

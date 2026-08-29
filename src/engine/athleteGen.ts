@@ -70,6 +70,7 @@ export function generateNpc(rng: RngFn, opts: { age: number; birthYear: number; 
     draftStock: null,
     yearsPro: 0,
     retired: false,
+    injury: null,
   };
   return athlete;
 }

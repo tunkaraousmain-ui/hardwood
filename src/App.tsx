@@ -8,6 +8,7 @@ import { RankingsScreen } from './ui/screens/RankingsScreen';
 import { HistoryScreen } from './ui/screens/HistoryScreen';
 import { BottomNav } from './ui/components/BottomNav';
 import { GameMenuModal } from './ui/components/GameMenuModal';
+import { InterviewModal } from './ui/components/InterviewModal';
 
 export default function App() {
   const game = useGameStore((s) => s.game);
@@ -27,6 +28,7 @@ export default function App() {
       {screen === 'history' && <HistoryScreen />}
       <BottomNav screen={screen} onSelect={setScreen} onMenu={() => setMenuOpen(true)} />
       {menuOpen && <GameMenuModal onClose={() => setMenuOpen(false)} />}
+      <InterviewModal />
     </div>
   );
 }

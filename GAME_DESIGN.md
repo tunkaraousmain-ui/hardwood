@@ -140,3 +140,67 @@ back — per explicit player instruction, not incrementally previewed.
 maximal content volume — e.g. dialogue variety, rival roster depth, and event
 flavor-text libraries are built reasonably rather than exhaustively, so the whole
 arc (not just one stage) is real and playable.
+
+## Phase 2 — post-launch player feedback
+
+The first shipped version had two real problems the player caught immediately:
+scoring was unrealistically low (a whole box score came from only 4 sampled
+"key moments," so anything the player didn't personally pick never became
+points), and the training cap reset on a "yearly" cadence that didn't map to
+anything clickable (there's no manual Age Up in this game — a season just
+plays out). Both are being rebuilt, along with a real second pass of features
+the player specifically asked for. Decisions locked in for this pass:
+
+**Game sim.** The engine simulates the *whole* game (a "background" box score
+built from role-scaled touches — bench ~6-10, rotation ~12-18, starter ~20-28),
+and the personally-controlled key moments are a real subset of those same
+touches, resolved interactively with texture: current score/clock, a named
+opposing defender drawn from their real roster, momentum that carries across
+the game, and more choice variety than shoot/drive/pass/defend (position-
+appropriate options like post up/face up, draw the foul, call timeout, contain
+vs. gamble for the steal). Moment *count* scales with role — a bench player
+gets 2-3 personally-controlled moments a game, a starter 8-10 — which is what
+actually explains (and fixes) low bench PPG: less playing time, not a broken
+formula. Target PPG by role: bench 3-8, rotation 8-14, starter 14-22, star 25+,
+scaling up naturally through HS → college → pro as skill improves.
+
+**Training.** No more per-season budget. Each skill's realistic growth budget
+now refreshes per game played (training stays free), so nothing sits "maxed"
+for the rest of a 26-82 game season. Real game performance also grows skills
+now, not just clicking Train. Training hard costs fatigue that carries into
+your *next* game and lowers your success chances there until it wears off —
+a real risk/reward instead of a free, consequence-less action.
+
+**Media.** Postgame interviews trigger after a breakout performance, after a
+bad game once you're a known player, and at career milestones (draft night,
+first start, championship). How you respond (confident/humble/deflect) is a
+real choice that nudges fame and relationships, not just flavor text.
+
+**Agents.** A real hire/fire agent system — gated realistically, so it isn't
+available in high school. It becomes available once NIL-eligible in college,
+and is always available once pro. An agent negotiates contracts/endorsements
+for you rather than everything being a silent auto-signed formula.
+
+**Scouts & draft stock.** A real scouting-attention screen (named scouts/
+programs, interest building over time from your actual play), not just an
+occasional quote. Rankings/draft stock become a persistent, always-checkable
+tracker from the point they're realistically relevant (mid-HS on), not
+something shown once at a single milestone screen.
+
+**College.** A real conference/national tournament bracket at the end of the
+season (not a regular season that just quietly ends), NIL-style endorsement
+income separate from pro endorsements, and recruiting-visit flavor before
+committing to a school.
+
+**Pro career.** A real playoff bracket (same energy as the college
+tournament) instead of the pro league just tracking win-loss forever, and
+real season awards (MVP / All-Star / All-League) computed from actual season
+stats — the player's and the league's NPCs' alike.
+
+**Injuries.** Reintroduced as a real system: games and hard training carry
+real injury risk (worse with accumulated fatigue/overtraining), with a
+recovery time that actually costs you games, not a cosmetic-only stat.
+
+**Build order.** Same as the original build: everything in this list, built
+in one pass, tested end-to-end (vitest + full-pipeline browser playthroughs),
+before reporting back — no incremental check-ins mid-build.

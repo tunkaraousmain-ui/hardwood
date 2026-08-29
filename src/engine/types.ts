@@ -75,6 +75,13 @@ export type IntlAccessTier = 'regionalClub' | 'eliteAcademy';
 
 export type RoleStatus = 'bench' | 'rotation' | 'starter';
 
+export interface Injury {
+  description: string;
+  severity: 'minor' | 'moderate' | 'major';
+  gamesRemaining: number;
+  sustainedYear: number;
+}
+
 export interface SeasonStats {
   gamesPlayed: number;
   points: number;
@@ -125,6 +132,39 @@ export interface Endorsement {
   signedYear: number;
 }
 
+/** College-only NIL endorsement — kept separate from pro Endorsement so the two income streams (and the eras they belong to) never blur together. */
+export interface NilDeal {
+  sponsor: string;
+  annualValue: number;
+  signedYear: number;
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  /** 0-99. Better agents land better contract/endorsement outcomes. */
+  reputation: number;
+  negotiationSkill: number;
+  feePercent: number;
+}
+
+export interface ScoutInterest {
+  scoutName: string;
+  programName: string;
+  /** 0-100, builds from real performance over time — not a one-off quote. */
+  interest: number;
+  lastNote: string;
+}
+
+export type AwardType = 'mvp' | 'allStarFirst' | 'allLeagueFirst' | 'allLeagueSecond' | 'championship';
+
+export interface Award {
+  year: number;
+  level: Level;
+  type: AwardType;
+  label: string;
+}
+
 /** One entry in a player's career-long story. Rendered as the History/timeline screen. */
 export interface HistoryEntry {
   year: number;
@@ -172,6 +212,7 @@ export interface Athlete {
   draftStock: DraftStock | null;
   yearsPro: number;
   retired: boolean;
+  injury: Injury | null;
 }
 
 export function isPlayerCharacter(a: Athlete): a is PlayerCharacter {
@@ -194,6 +235,10 @@ export interface PlayerCharacter extends Athlete {
   money: number;
   contract: Contract | null;
   endorsements: Endorsement[];
+  nilDeals: NilDeal[];
+  agent: Agent | null;
+  scoutInterests: ScoutInterest[];
+  awards: Award[];
   history: HistoryEntry[];
   rivals: Rival[];
   /** Which school/club/team name the player currently represents, for display (teamId already covers lookups, this survives after a team is gone from the world e.g. after graduating). */
@@ -207,8 +252,8 @@ export interface PlayerCharacter extends Athlete {
   declaredForDraft: boolean;
   /** The team/club currently being tried out for — becomes teamId once the tryout is actually made. Null once already rostered, or between levels before the next tryout. */
   targetTeamId: string | null;
-  /** Per-skill manual-training gains already banked this year — see trainingEngine.ts. Reset every offseason. */
-  trainingGainsThisYear: Record<string, number>;
+  /** Per-skill training/game-rep gains already banked since the last game played — see trainingEngine.ts. Resets every time a game is played (not seasonally), so a skill never sits "maxed" for the rest of a long season. */
+  trainingGainsThisWindow: Record<string, number>;
 }
 
 export type RecruitingProgramTier = 'blueblood' | 'power' | 'midMajor' | 'juco';
@@ -218,6 +263,8 @@ export interface RecruitingOffer {
   collegeName: string;
   tier: RecruitingProgramTier;
   scholarshipValue: number;
+  /** Flavor from an actual campus visit before you commit — not just an offer number to click. */
+  visitNote: string;
 }
 
 export interface Team {
@@ -264,6 +311,17 @@ export interface GameResult {
   notableMoments: string[];
 }
 
+/** A real postseason bracket the player's team either earned a spot in or didn't — tracked round by round rather than as a full visual tree (no other bracket path needs displaying, only the player's own). */
+export interface Bracket {
+  currentRound: number;
+  totalRounds: number;
+  roundLabel: string;
+  championTeamId: string | null;
+  championTeamName: string | null;
+  /** True once the player's own team is out (lost a round, or never qualified in the first place). */
+  playerEliminated: boolean;
+}
+
 export interface Season {
   year: number;
   level: Level;
@@ -272,6 +330,7 @@ export interface Season {
   results: GameResult[];
   phase: 'regular' | 'conferenceTournament' | 'playoffs' | 'offseason' | 'complete';
   madeAllStarGame: boolean;
+  bracket: Bracket | null;
 }
 
 /** The whole persistent world outside the player — every league at every level, all with real named/developing rosters. */

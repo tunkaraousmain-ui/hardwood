@@ -98,7 +98,12 @@ export function createNewCareer(rng: RngFn, input: CharacterCreationInput, curre
     draftEligible: false,
     declaredForDraft: false,
     targetTeamId: null,
-    trainingGainsThisYear: {},
+    trainingGainsThisWindow: {},
+    injury: null,
+    nilDeals: [],
+    agent: null,
+    scoutInterests: [],
+    awards: [],
   };
 
   if (input.pathway === 'usa') {

@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRng } from '../rng';
 import { createNewCareer } from '../characterCreation';
-import { trainSkill, remainingBudget, resetTrainingBudget } from '../trainingEngine';
-import { annualDevelopmentBudget } from '../attributes';
+import { trainSkill, remainingBudget, resetTrainingWindow, perGameBudget } from '../trainingEngine';
 
 function newGame(seed: number) {
   const rng = createRng(seed);
@@ -13,12 +12,12 @@ function newGame(seed: number) {
   }, 2026);
 }
 
-describe('annual training cap', () => {
-  it('spam-training one skill many times in one sitting cannot exceed the yearly budget', () => {
+describe('per-game training window', () => {
+  it('spam-training one skill many times in one sitting cannot exceed the per-game budget', () => {
     const rng = createRng(9);
     const game = newGame(9);
     const before = game.player.skills.shooting;
-    const cap = annualDevelopmentBudget(game.player.age, game.player.attributes.workEthic);
+    const cap = perGameBudget(game.player.age, game.player.attributes.workEthic);
 
     for (let i = 0; i < 40; i++) {
       trainSkill(rng, game.player, 'shooting', 'intense');
@@ -29,13 +28,13 @@ describe('annual training cap', () => {
     expect(remainingBudget(game.player, 'shooting')).toBe(0);
   });
 
-  it('resetting the training budget (a new season) allows further real gains', () => {
+  it('resetting the training window (a new game played) allows further real gains', () => {
     const rng = createRng(10);
     const game = newGame(10);
     for (let i = 0; i < 20; i++) trainSkill(rng, game.player, 'passing', 'intense');
     expect(remainingBudget(game.player, 'passing')).toBe(0);
 
-    resetTrainingBudget(game.player);
+    resetTrainingWindow(game.player);
     expect(remainingBudget(game.player, 'passing')).toBeGreaterThan(0);
 
     const before = game.player.skills.passing;
@@ -48,8 +47,8 @@ describe('annual training cap', () => {
     const game = newGame(11);
     game.player.attributes.potential = 40;
     game.player.skills.rebounding = 38;
-    for (let year = 0; year < 10; year++) {
-      resetTrainingBudget(game.player);
+    for (let window = 0; window < 10; window++) {
+      resetTrainingWindow(game.player);
       for (let i = 0; i < 20; i++) trainSkill(rng, game.player, 'rebounding', 'intense');
     }
     expect(game.player.skills.rebounding).toBeLessThanOrEqual(40);

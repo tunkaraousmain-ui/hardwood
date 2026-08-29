@@ -26,6 +26,22 @@ export function SeasonCompletePanel() {
   );
 }
 
+export function TournamentStartPanel() {
+  const game = useGameStore((s) => s.game)!;
+  const startTournament = useGameStore((s) => s.startTournament);
+  const p = game.player;
+  const isPro = p.level === 'pro';
+  return (
+    <Card>
+      <div className="text-lg font-black mb-1" style={{ fontFamily: 'var(--font-display)' }}>Regular Season Complete</div>
+      <p className="text-sm text-[var(--ink-soft)] mb-4">
+        {p.currentTeamName} finished {p.teamId ? '' : 'the year'} — time to find out if you're headed to the {isPro ? 'playoffs' : 'conference tournament'}.
+      </p>
+      <PrimaryButton onClick={startTournament}>See Where You Stand</PrimaryButton>
+    </Card>
+  );
+}
+
 export function RecruitOrDeclarePanel() {
   const game = useGameStore((s) => s.game)!;
   const ensureRecruitingOffers = useGameStore((s) => s.ensureRecruitingOffers);
@@ -62,7 +78,8 @@ export function RecruitOrDeclarePanel() {
           {p.recruitingOffers.map((o) => (
             <button key={o.collegeId} onClick={() => chooseCommit(o.collegeId)} className="text-left px-3 py-2.5 rounded-xl bg-[var(--bg-tint)] border border-[var(--border-soft)]">
               <div className="text-sm font-bold">{o.collegeName}</div>
-              <div className="text-[10px] text-[var(--ink-faint)] capitalize">{o.tier} · {formatMoney(o.scholarshipValue)}/yr scholarship</div>
+              <div className="text-[10px] text-[var(--ink-faint)] capitalize mb-1">{o.tier} · {formatMoney(o.scholarshipValue)}/yr scholarship</div>
+              <div className="text-[10px] text-[var(--ink-soft)] italic">"{o.visitNote}"</div>
             </button>
           ))}
         </div>

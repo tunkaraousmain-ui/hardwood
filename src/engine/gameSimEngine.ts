@@ -1,12 +1,14 @@
-// "Manage + watch, light choices": a game plays out as a short pregame approach
-// pick plus a handful of key-moment decisions, resolved through real attributes —
-// not full possession-by-possession arcade play, not a silent auto-sim either.
-// Built as a generator so the UI can step through it one moment at a time.
+// The whole game is simulated — a "background" box score built from every
+// realistic touch a player at this role would get, with the personally-
+// controlled key moments as a real subset of those same touches (not extra
+// points layered on top). Moment count scales with role, so a bench player
+// getting 2-3 personal moments in a 6-10 touch game is EXACTLY why their box
+// score stays modest — it's their real playing time, not a broken formula.
 
 import type { RngFn } from './rng';
 import { chance, clamp, randInt } from './rng';
-import type { PlayerCharacter, Team } from './types';
-import { athleteOverall } from './attributes';
+import type { Athlete, PlayerCharacter, Position, Skills, Team, WorldState } from './types';
+import { getAthlete } from './worldQuery';
 
 export type GameApproach = 'aggressive' | 'playmaker' | 'lockdown' | 'balanced';
 
@@ -17,26 +19,72 @@ export const APPROACHES: { id: GameApproach; label: string; description: string 
   { id: 'balanced', label: 'Play Balanced', description: 'A bit of everything, read the game as it comes.' },
 ];
 
-export type MomentChoiceId = 'shoot' | 'drive' | 'pass' | 'defend';
+type MomentContext = 'offense' | 'defense';
+type StatEffect = 'shot2' | 'shot3' | 'assist' | 'rebound' | 'foulShots' | 'steal' | 'block' | 'contain';
 
-export const MOMENT_CHOICES: { id: MomentChoiceId; label: string; icon: string }[] = [
-  { id: 'shoot', label: 'Take the Shot', icon: '🎯' },
-  { id: 'drive', label: 'Drive & Finish', icon: '🏀' },
-  { id: 'pass', label: 'Find the Open Man', icon: '🤝' },
-  { id: 'defend', label: 'Lock Down the Ball', icon: '🛡️' },
+interface ChoiceDef {
+  id: string;
+  label: string;
+  icon: string;
+  context: MomentContext;
+  skillKey: keyof Skills;
+  basePct: number;
+  effect: StatEffect;
+}
+
+const OFFENSE_CHOICES_BY_POSITION: Record<Position, ChoiceDef[]> = {
+  PG: [
+    { id: 'pullup', label: 'Pull-Up Jumper', icon: '🎯', context: 'offense', skillKey: 'shooting', basePct: 44, effect: 'shot2' },
+    { id: 'drive', label: 'Drive to the Rim', icon: '🏀', context: 'offense', skillKey: 'finishing', basePct: 50, effect: 'shot2' },
+    { id: 'dish', label: 'Dish to the Open Man', icon: '🤝', context: 'offense', skillKey: 'passing', basePct: 66, effect: 'assist' },
+  ],
+  SG: [
+    { id: 'catchshoot', label: 'Catch & Shoot 3', icon: '🎯', context: 'offense', skillKey: 'shooting', basePct: 38, effect: 'shot3' },
+    { id: 'closeout', label: 'Attack the Closeout', icon: '🏀', context: 'offense', skillKey: 'finishing', basePct: 48, effect: 'shot2' },
+    { id: 'corner', label: 'Find the Corner', icon: '🤝', context: 'offense', skillKey: 'passing', basePct: 62, effect: 'assist' },
+  ],
+  SF: [
+    { id: 'midrange', label: 'Midrange Pull-Up', icon: '🎯', context: 'offense', skillKey: 'shooting', basePct: 42, effect: 'shot2' },
+    { id: 'slash', label: 'Slash to the Basket', icon: '🏀', context: 'offense', skillKey: 'finishing', basePct: 49, effect: 'shot2' },
+    { id: 'swing', label: 'Swing the Ball', icon: '🤝', context: 'offense', skillKey: 'passing', basePct: 64, effect: 'assist' },
+  ],
+  PF: [
+    { id: 'postup', label: 'Post Up', icon: '💪', context: 'offense', skillKey: 'finishing', basePct: 47, effect: 'shot2' },
+    { id: 'putback', label: 'Crash for the Putback', icon: '🔁', context: 'offense', skillKey: 'rebounding', basePct: 45, effect: 'rebound' },
+    { id: 'kickout', label: 'Kick Out', icon: '🤝', context: 'offense', skillKey: 'passing', basePct: 60, effect: 'assist' },
+  ],
+  C: [
+    { id: 'backdown', label: 'Back-Down Post Move', icon: '💪', context: 'offense', skillKey: 'finishing', basePct: 49, effect: 'shot2' },
+    { id: 'orb', label: 'Offensive Rebound Putback', icon: '🔁', context: 'offense', skillKey: 'rebounding', basePct: 47, effect: 'rebound' },
+    { id: 'roll', label: 'Roll to the Rim', icon: '🏀', context: 'offense', skillKey: 'finishing', basePct: 46, effect: 'shot2' },
+  ],
+};
+
+const DRAW_FOUL: ChoiceDef = { id: 'foul', label: 'Attack & Draw the Foul', icon: '🎁', context: 'offense', skillKey: 'finishing', basePct: 42, effect: 'foulShots' };
+
+const DEFENSE_CHOICES: ChoiceDef[] = [
+  { id: 'lockup', label: 'Lock Up the Matchup', icon: '🛡️', context: 'defense', skillKey: 'defense', basePct: 58, effect: 'contain' },
+  { id: 'gamble', label: 'Gamble for the Steal', icon: '⚡', context: 'defense', skillKey: 'defense', basePct: 34, effect: 'steal' },
+  { id: 'help', label: 'Protect the Rim', icon: '🚫', context: 'defense', skillKey: 'defense', basePct: 40, effect: 'block' },
 ];
 
-const TOTAL_MOMENTS = 4;
-const SITUATIONS = [
-  { label: 'Early Offense', body: 'Your team pushes the pace off a rebound.' },
-  { label: 'Late Shot Clock', body: 'The clock is winding down and the defense is set.' },
-  { label: 'Crunch Time', body: 'The game is close and every possession matters.' },
-  { label: 'Fast Break', body: "You're ahead of the defense with a numbers advantage." },
-  { label: 'Their Best Scorer', body: 'The other team is going right at you on defense.' },
-];
+/** How many real offensive touches (shot/pass attempts where the player is the focal point) a player at this role gets across a full game — this, not the formula, is what should separate bench PPG from starter PPG. Offense and defense are separate possessions in real basketball (playing D doesn't cost you a shot attempt), so this is NOT shared with defensiveTouchesForRole below. */
+export function touchesForRole(role: 'bench' | 'rotation' | 'starter'): number {
+  return role === 'starter' ? 16 : role === 'rotation' ? 9 : 4;
+}
+
+/** Standout defensive possessions (a real lockup/steal-gamble/rim-protection attempt) — additive to, not carved out of, the offensive touch budget above. */
+export function defensiveTouchesForRole(role: 'bench' | 'rotation' | 'starter'): number {
+  return role === 'starter' ? 8 : role === 'rotation' ? 5 : 3;
+}
+
+/** How many of those combined touches the player personally resolves as an interactive key moment — the rest happen in the simulated background. */
+export function personalMomentCount(role: 'bench' | 'rotation' | 'starter'): number {
+  return role === 'starter' ? 9 : role === 'rotation' ? 5 : 3;
+}
 
 export interface MomentChoiceInfo {
-  id: MomentChoiceId;
+  id: string;
   label: string;
   icon: string;
   successChance: number;
@@ -45,6 +93,10 @@ export interface MomentChoiceInfo {
 export interface GameMoment {
   index: number;
   total: number;
+  quarter: number;
+  clockLabel: string;
+  scoreGapLabel: string;
+  defenderName: string;
   situationLabel: string;
   situationBody: string;
   choices: MomentChoiceInfo[];
@@ -57,6 +109,14 @@ export interface GameBoxLine {
   steals: number;
   blocks: number;
   turnovers: number;
+  fieldGoalsMade: number;
+  fieldGoalsAttempted: number;
+  threesMade: number;
+  threesAttempted: number;
+}
+
+function emptyBox(): GameBoxLine {
+  return { points: 0, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0, fieldGoalsMade: 0, fieldGoalsAttempted: 0, threesMade: 0, threesAttempted: 0 };
 }
 
 export interface GameResultData {
@@ -70,81 +130,237 @@ export interface GameResultData {
 
 export type GameEvent = { type: 'moment'; moment: GameMoment } | { type: 'done'; result: GameResultData };
 
-function approachSkillWeight(approach: GameApproach, choice: MomentChoiceId): number {
-  if (approach === 'aggressive' && (choice === 'shoot' || choice === 'drive')) return 1.15;
-  if (approach === 'playmaker' && choice === 'pass') return 1.2;
-  if (approach === 'lockdown' && choice === 'defend') return 1.25;
+function approachSkillWeight(approach: GameApproach, choice: ChoiceDef): number {
+  if (approach === 'aggressive' && (choice.effect === 'shot2' || choice.effect === 'shot3' || choice.effect === 'foulShots')) return 1.15;
+  if (approach === 'playmaker' && choice.effect === 'assist') return 1.2;
+  if (approach === 'lockdown' && choice.context === 'defense') return 1.25;
   return 1;
 }
 
-export function* playGame(rng: RngFn, player: PlayerCharacter, playerTeam: Team, opponent: Team, isHome: boolean, approach: GameApproach): Generator<GameEvent, void, MomentChoiceId> {
-  const overall = athleteOverall(player);
-  const roleMultiplier = player.role === 'starter' ? 1 : player.role === 'rotation' ? 0.65 : 0.35;
-  const log: string[] = [];
-  const box: GameBoxLine = { points: 0, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0 };
-  let successes = 0;
+function pickOffenseChoices(position: Position, approach: GameApproach): ChoiceDef[] {
+  const base = OFFENSE_CHOICES_BY_POSITION[position];
+  const includeFoul = approach !== 'lockdown';
+  return includeFoul ? [...base, DRAW_FOUL] : base;
+}
 
-  for (let i = 0; i < TOTAL_MOMENTS; i++) {
-    const situation = SITUATIONS[randInt(rng, 0, SITUATIONS.length - 1)];
-    const choiceInfos: MomentChoiceInfo[] = MOMENT_CHOICES.map((c) => {
-      const skillMap: Record<MomentChoiceId, number> = {
-        shoot: player.skills.shooting,
-        drive: player.skills.finishing,
-        pass: player.skills.passing,
-        defend: player.skills.defense,
-      };
-      const base = c.id === 'shoot' ? 42 : c.id === 'drive' ? 50 : c.id === 'pass' ? 64 : 58;
-      const skillTerm = (skillMap[c.id] - opponent.strength) / 2.4;
-      const weight = approachSkillWeight(approach, c.id);
-      const successChance = clamp(Math.round((base + skillTerm) * weight + player.attributes.confidence / 12 - player.fatigue / 10), 10, 95);
-      return { id: c.id, label: c.label, icon: c.icon, successChance };
-    });
+/** Approach shifts a few touches between offense and defense on top of the role's base split — hunting your shot means a few extra offensive touches at the cost of a couple defensive ones, and vice versa for locking in on D. */
+function approachTouchShift(approach: GameApproach): number {
+  if (approach === 'aggressive') return 3;
+  if (approach === 'lockdown') return -3;
+  return 0;
+}
 
-    const moment: GameMoment = { index: i + 1, total: TOTAL_MOMENTS, situationLabel: situation.label, situationBody: situation.body, choices: choiceInfos };
-    const picked = yield { type: 'moment', moment };
-    const info = choiceInfos.find((c) => c.id === picked) ?? choiceInfos[0];
-    const succeeded = chance(rng, info.successChance / 100);
+function findPrimaryDefender(world: WorldState, player: PlayerCharacter, opponent: Team): Athlete | null {
+  const roster = opponent.roster.map((id) => getAthlete(world, player, id)).filter((a): a is Athlete => !!a);
+  if (roster.length === 0) return null;
+  return roster.reduce((best, a) => (a.skills.defense > best.skills.defense ? a : best), roster[0]);
+}
 
-    if (succeeded) {
-      successes++;
-      if (picked === 'shoot') {
-        const isThree = chance(rng, 0.32);
-        box.points += isThree ? 3 : 2;
-        log.push(isThree ? 'You pull up from deep — splash!' : 'You knock down the jumper.');
-      } else if (picked === 'drive') {
+function clockLabelFor(rng: RngFn, quarter: number): string {
+  const minutes = randInt(rng, 0, 11);
+  const seconds = randInt(rng, 0, 59);
+  return `${minutes}:${String(seconds).padStart(2, '0')} left in the ${['1st', '2nd', '3rd', '4th'][quarter - 1]}`;
+}
+
+function scoreGapLabel(myScore: number, oppScore: number): string {
+  const gap = myScore - oppScore;
+  if (gap === 0) return 'Tied';
+  return gap > 0 ? `Up ${gap}` : `Down ${-gap}`;
+}
+
+interface TouchResult {
+  choice: ChoiceDef;
+  succeeded: boolean;
+  pointsScored: number;
+  log: string;
+}
+
+function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach, box: GameBoxLine): TouchResult {
+  const skillVal = player.skills[choice.skillKey];
+  const weight = approachSkillWeight(approach, choice);
+  const oppFactor = choice.context === 'defense' ? opponentStrength : defenderSkill;
+  const successChance = clamp(Math.round((choice.basePct + (skillVal - oppFactor) / 2.2) * weight + player.attributes.confidence / 14 - player.fatigue / 9 + momentum / 3), 8, 95);
+  const succeeded = chance(rng, successChance / 100);
+  let pointsScored = 0;
+  let log = '';
+
+  if (succeeded) {
+    switch (choice.effect) {
+      case 'shot2': {
+        box.fieldGoalsAttempted += 1;
+        box.fieldGoalsMade += 1;
         box.points += 2;
-        log.push('You drive and finish through contact.');
-      } else if (picked === 'pass') {
-        box.assists += 1;
-        log.push('A perfect pass — your teammate scores.');
-      } else {
-        const stealOrBlock = chance(rng, 0.5);
-        if (stealOrBlock) box.steals += 1; else box.blocks += 1;
-        log.push(stealOrBlock ? 'You jump the passing lane for the steal!' : 'You reject the shot at the rim!');
+        pointsScored = 2;
+        log = `${choice.label} — good, plus 2.`;
+        break;
       }
+      case 'shot3': {
+        box.fieldGoalsAttempted += 1;
+        box.fieldGoalsMade += 1;
+        box.threesAttempted += 1;
+        box.threesMade += 1;
+        box.points += 3;
+        pointsScored = 3;
+        log = `${choice.label} — splash, plus 3.`;
+        break;
+      }
+      case 'foulShots': {
+        const makes = (chance(rng, 0.78) ? 1 : 0) + (chance(rng, 0.78) ? 1 : 0);
+        box.points += makes;
+        pointsScored = makes;
+        log = `Drew the foul — ${makes}-for-2 at the line.`;
+        break;
+      }
+      case 'assist': {
+        box.assists += 1;
+        log = 'A perfect pass — your teammate scores.';
+        break;
+      }
+      case 'rebound': {
+        box.rebounds += 1;
+        if (chance(rng, 0.5)) { box.points += 2; box.fieldGoalsAttempted += 1; box.fieldGoalsMade += 1; pointsScored = 2; log = 'Offensive rebound, put back in!'; }
+        else log = 'Offensive rebound, kept possession alive.';
+        break;
+      }
+      case 'steal': {
+        box.steals += 1;
+        log = 'Jumped the passing lane for the steal!';
+        break;
+      }
+      case 'block': {
+        box.blocks += 1;
+        log = 'Rejected at the rim!';
+        break;
+      }
+      case 'contain': {
+        log = 'Locked them up — tough contested miss.';
+        break;
+      }
+    }
+  } else {
+    if (choice.context === 'offense') {
+      if (choice.effect === 'assist') { box.turnovers += 1; log = 'Pass picked off — turnover.'; }
+      else if (choice.effect === 'shot2' || choice.effect === 'shot3') { box.fieldGoalsAttempted += 1; if (choice.effect === 'shot3') box.threesAttempted += 1; log = 'The defense forces a miss.'; }
+      else log = "Couldn't quite finish the play.";
     } else {
-      if (picked === 'pass') { box.turnovers += 1; log.push('Your pass is picked off — turnover.'); }
-      else if (picked === 'shoot' || picked === 'drive') log.push('The defense forces a miss.');
-      else log.push('Your assignment scores anyway.');
+      log = choice.id === 'gamble' ? 'Gambled and got beat — easy bucket the other way.' : 'Your assignment scores anyway.';
+    }
+  }
+  return { choice, succeeded, pointsScored, log };
+}
+
+const SITUATIONS = [
+  { label: 'Early Offense', body: 'Your team pushes the pace off a rebound.' },
+  { label: 'Half-Court Set', body: 'The offense runs through you on this possession.' },
+  { label: 'Late Shot Clock', body: 'The clock is winding down and the defense is set.' },
+  { label: 'Crunch Time', body: 'The game is close and every possession matters.' },
+  { label: 'Fast Break', body: "You're ahead of the defense with a numbers advantage." },
+  { label: 'Their Best Scorer', body: 'The other team is going right at you on defense.' },
+];
+
+/** Deterministic even interleaving — spreads the minority touch type evenly across the majority instead of clumping it at one end, same spacing trick used for personal-moment placement below. */
+function interleavePlan<T>(total: number, minorityCount: number, minorityValue: T, majorityValue: T): T[] {
+  const plan: T[] = new Array(total).fill(majorityValue);
+  if (minorityCount <= 0) return plan;
+  const step = total / minorityCount;
+  for (let i = 0; i < minorityCount; i++) plan[Math.min(total - 1, Math.round(i * step))] = minorityValue;
+  return plan;
+}
+
+export function* playGame(rng: RngFn, world: WorldState, player: PlayerCharacter, playerTeam: Team, opponent: Team, isHome: boolean, approach: GameApproach): Generator<GameEvent, void, string> {
+  const box = emptyBox();
+  const log: string[] = [];
+  const defender = findPrimaryDefender(world, player, opponent);
+  const defenderName = defender ? `${defender.firstName} ${defender.lastName}` : 'their defense';
+
+  const touchShift = approachTouchShift(approach);
+  const offTouches = Math.max(2, touchesForRole(player.role) + touchShift);
+  const defTouches = Math.max(1, defensiveTouchesForRole(player.role) - touchShift);
+  const totalTouches = offTouches + defTouches;
+  const personalCount = Math.min(personalMomentCount(player.role), totalTouches);
+
+  // Offense and defense are separate possessions in real basketball — interleave them evenly
+  // across the game rather than randomly gating each touch, so a starter's offensive touch
+  // count is never accidentally starved by a run of defensive ones (or vice versa).
+  const touchTypePlan = totalTouches - offTouches <= offTouches
+    ? interleavePlan<'offense' | 'defense'>(totalTouches, defTouches, 'defense', 'offense')
+    : interleavePlan<'offense' | 'defense'>(totalTouches, offTouches, 'offense', 'defense');
+
+  // Spread personal moments evenly across the game (deterministic spacing, not front-loaded)
+  // so a starter's 9 moments land roughly 2-3 per quarter instead of all at once.
+  const personalPlan = interleavePlan<'personal' | 'background'>(totalTouches, personalCount, 'personal', 'background');
+
+  let momentum = 0;
+  let myQuarterBaseScore = 0;
+  let oppQuarterBaseScore = 0;
+  let myScore = 0;
+  let oppScore = 0;
+  let momentIndex = 0;
+
+  const teamGap = playerTeam.strength - opponent.strength;
+  const homeCourtBump = isHome ? 2 : -2;
+
+  for (let quarter = 1; quarter <= 4; quarter++) {
+    // "The rest of the team" scores this quarter — a real, present baseline the player's own
+    // production is added on top of, so a big personal quarter visibly moves the score gap.
+    myQuarterBaseScore = Math.max(6, Math.round(15 + teamGap / 6 + homeCourtBump / 4 + randInt(rng, -4, 4)));
+    oppQuarterBaseScore = Math.max(6, Math.round(15 - teamGap / 6 - homeCourtBump / 4 + randInt(rng, -4, 4)));
+    myScore += myQuarterBaseScore;
+    oppScore += oppQuarterBaseScore;
+
+    const touchesThisQuarter = Math.round(totalTouches / 4);
+    for (let t = 0; t < touchesThisQuarter; t++) {
+      if (momentIndex >= totalTouches) break;
+      const isPersonal = personalPlan[momentIndex] === 'personal';
+      const isOffense = touchTypePlan[momentIndex] === 'offense';
+      momentIndex++;
+
+      const pool = isOffense ? pickOffenseChoices(player.position, approach) : DEFENSE_CHOICES;
+
+      if (isPersonal) {
+        const situation = SITUATIONS[randInt(rng, 0, SITUATIONS.length - 1)];
+        const choiceInfos: MomentChoiceInfo[] = pool.map((c) => {
+          const skillVal = player.skills[c.skillKey];
+          const weight = approachSkillWeight(approach, c);
+          const oppFactor = c.context === 'defense' ? opponent.strength : defender?.skills.defense ?? opponent.strength;
+          const pct = clamp(Math.round((c.basePct + (skillVal - oppFactor) / 2.2) * weight + player.attributes.confidence / 14 - player.fatigue / 9 + momentum / 3), 8, 95);
+          return { id: c.id, label: c.label, icon: c.icon, successChance: pct };
+        });
+        const moment: GameMoment = {
+          index: momentIndex,
+          total: totalTouches,
+          quarter,
+          clockLabel: clockLabelFor(rng, quarter),
+          scoreGapLabel: scoreGapLabel(myScore, oppScore),
+          defenderName,
+          situationLabel: situation.label,
+          situationBody: situation.body,
+          choices: choiceInfos,
+        };
+        const pickedId = yield { type: 'moment', moment };
+        const chosen = pool.find((c) => c.id === pickedId) ?? pool[0];
+        const result = resolveTouch(rng, player, chosen, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach, box);
+        log.push(result.log);
+        myScore += result.pointsScored;
+        momentum = clamp(momentum + (result.succeeded ? 3 : -3), -10, 10);
+      } else {
+        const chosen = pool[randInt(rng, 0, pool.length - 1)];
+        const result = resolveTouch(rng, player, chosen, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach, box);
+        myScore += result.pointsScored;
+        momentum = clamp(momentum + (result.succeeded ? 1 : -1) * 0.5, -10, 10);
+      }
     }
   }
 
-  box.rebounds = randInt(rng, 0, 3) + (player.skills.rebounding > 60 ? 2 : 0);
+  myScore = clamp(myScore, 40, 145);
+  oppScore = clamp(oppScore, 40, 145);
+  if (myScore === oppScore) myScore += 2;
 
-  const teamGap = playerTeam.strength - opponent.strength;
-  const playerImpact = Math.round((overall - 50) / 4) * roleMultiplier;
-  const homeCourtBump = isHome ? 3 : -3;
-  const baseHome = 68 + teamGap / 3 + homeCourtBump;
-  const baseAway = 68 - teamGap / 3 - homeCourtBump;
-  let homeScore = Math.round(baseHome + randInt(rng, -8, 8));
-  let awayScore = Math.round(baseAway + randInt(rng, -8, 8));
-  if (isHome) homeScore += Math.round(playerImpact); else awayScore += Math.round(playerImpact);
-  homeScore = clamp(homeScore, 45, 130);
-  awayScore = clamp(awayScore, 45, 130);
-  if (homeScore === awayScore) homeScore += 2;
+  const homeScore = isHome ? myScore : oppScore;
+  const awayScore = isHome ? oppScore : myScore;
+  const won = myScore > oppScore;
 
-  const won = isHome ? homeScore > awayScore : awayScore > homeScore;
-  const performance: GameResultData['performance'] = box.points >= 20 || successes >= 4 ? 'great' : box.points >= 10 || successes === 3 ? 'good' : successes >= 1 ? 'ok' : 'poor';
+  const performance: GameResultData['performance'] = box.points >= 22 || box.assists + box.points / 2 >= 18 ? 'great' : box.points >= 12 || box.assists >= 6 ? 'good' : box.points >= 4 || box.rebounds + box.assists + box.steals + box.blocks >= 4 ? 'ok' : 'poor';
 
   const result: GameResultData = { homeScore, awayScore, won, box, performance, log };
   yield { type: 'done', result };

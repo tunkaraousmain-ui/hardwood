@@ -1,7 +1,7 @@
 import { useGameStore } from '../../state/store';
 import { TryoutPanel } from './TryoutPanel';
 import { SeasonPanel } from './SeasonPanel';
-import { SeasonCompletePanel, RecruitOrDeclarePanel, ReturnOrDeclarePanel, MustDeclarePanel, IntlDeclareOrStayPanel, DraftNightPanel, ProOffseasonPanel } from './DecisionPanels';
+import { SeasonCompletePanel, TournamentStartPanel, RecruitOrDeclarePanel, ReturnOrDeclarePanel, MustDeclarePanel, IntlDeclareOrStayPanel, DraftNightPanel, ProOffseasonPanel } from './DecisionPanels';
 import { PlayerHeader } from '../components/PlayerHeader';
 
 export function HomeScreen() {
@@ -24,6 +24,7 @@ export function HomeScreen() {
           {decision.kind === 'tryout' && <TryoutPanel />}
           {decision.kind === 'none' && <SeasonPanel />}
           {decision.kind === 'seasonComplete' && <SeasonCompletePanel />}
+          {decision.kind === 'tournamentStart' && <TournamentStartPanel />}
           {decision.kind === 'recruitOrDeclare' && <RecruitOrDeclarePanel />}
           {decision.kind === 'returnOrDeclare' && <ReturnOrDeclarePanel />}
           {decision.kind === 'mustDeclare' && <MustDeclarePanel />}

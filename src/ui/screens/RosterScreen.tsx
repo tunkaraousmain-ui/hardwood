@@ -1,34 +1,62 @@
+import { useEffect } from 'react';
 import { useGameStore } from '../../state/store';
 import { SKILL_KEYS, SKILL_LABELS } from '../../engine/types';
 import { athleteOverall } from '../../engine/attributes';
 import { remainingBudget } from '../../engine/trainingEngine';
+import { canHaveAgent } from '../../engine/agentEngine';
+import { totalAnnualIncome } from '../../engine/contractEngine';
 import { getTeam, teamRoster } from '../../engine/worldQuery';
-import { Card, SectionTitle, StatBar } from '../components/Card';
+import { Card, Pill, SectionTitle, StatBar, SecondaryButton } from '../components/Card';
 import { PlayerHeader } from '../components/PlayerHeader';
+
+function formatMoney(n: number): string {
+  return `$${n.toLocaleString()}`;
+}
 
 export function RosterScreen() {
   const game = useGameStore((s) => s.game)!;
   const train = useGameStore((s) => s.train);
+  const agentPool = useGameStore((s) => s.agentPool);
+  const refreshAgentPool = useGameStore((s) => s.refreshAgentPool);
+  const hireAgent = useGameStore((s) => s.hireAgent);
+  const fireAgentAction = useGameStore((s) => s.fireAgent);
   useGameStore((s) => s.version);
   const p = game.player;
   const team = getTeam(game.world, p.teamId);
   const roster = team ? teamRoster(game.world, p, team).sort((a, b) => athleteOverall(b) - athleteOverall(a)) : [];
+  const eligibleForAgent = canHaveAgent(p);
+
+  useEffect(() => {
+    if (eligibleForAgent && !p.agent && agentPool.length === 0) refreshAgentPool();
+  }, [eligibleForAgent, p.agent, agentPool.length, refreshAgentPool]);
+
+  const income = totalAnnualIncome(p);
+  const hasIncome = p.endorsements.length > 0 || p.nilDeals.length > 0;
 
   return (
     <div className="px-4 py-4 flex flex-col gap-4 pb-24">
       <PlayerHeader />
+
+      {p.injury && (
+        <Card className="border-[var(--bad)]/40">
+          <SectionTitle icon="🩹">Injury</SectionTitle>
+          <div className="text-sm font-bold text-[var(--bad)] mb-1">Out with {p.injury.description}</div>
+          <div className="text-xs text-[var(--ink-faint)]">Expected to miss {p.injury.gamesRemaining} more game{p.injury.gamesRemaining === 1 ? '' : 's'}. Training is paused until you're healthy.</div>
+        </Card>
+      )}
+
       <Card>
         <SectionTitle icon="💪">Training</SectionTitle>
         <div className="flex flex-col gap-3">
           {SKILL_KEYS.map((k) => {
             const budget = remainingBudget(p, k);
-            const capped = budget <= 0;
+            const capped = budget <= 0 || !!p.injury;
             return (
               <div key={k}>
                 <div className="flex items-center justify-between mb-1">
                   <div>
                     <div className="text-xs font-semibold">{SKILL_LABELS[k]}</div>
-                    <div className="text-[9px] text-[var(--ink-faint)]">{capped ? 'Maxed for this year' : `+${budget} left this year`}</div>
+                    <div className="text-[9px] text-[var(--ink-faint)]">{capped ? (p.injury ? 'Resting the injury' : 'Maxed until your next game') : `+${budget} left until your next game`}</div>
                   </div>
                   <span className="text-xs font-bold tabular-nums">{p.skills[k]}</span>
                 </div>
@@ -44,7 +72,48 @@ export function RosterScreen() {
             );
           })}
         </div>
+        <div className="mt-2 text-[10px] text-[var(--ink-faint)]">Fatigue: {p.fatigue}/100 — higher fatigue lowers your next game's success chances and injury risk.</div>
       </Card>
+
+      {eligibleForAgent && (
+        <Card>
+          <SectionTitle icon="🤝">Agent</SectionTitle>
+          {p.agent ? (
+            <>
+              <div className="text-sm font-bold mb-0.5">{p.agent.name}</div>
+              <div className="text-[11px] text-[var(--ink-faint)] mb-3">Reputation {p.agent.reputation} · {p.agent.feePercent}% fee</div>
+              <SecondaryButton onClick={fireAgentAction}>Part Ways</SecondaryButton>
+            </>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {agentPool.map((a) => (
+                <button key={a.id} onClick={() => hireAgent(a.id)} className="text-left px-3 py-2.5 rounded-xl bg-[var(--bg-tint)] border border-[var(--border-soft)] active:scale-[0.97] transition flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-bold">{a.name}</div>
+                    <div className="text-[10px] text-[var(--ink-faint)]">Rep {a.reputation} · {a.feePercent}% fee</div>
+                  </div>
+                  <Pill>Hire</Pill>
+                </button>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {hasIncome && (
+        <Card>
+          <SectionTitle icon="💰">Endorsements & NIL</SectionTitle>
+          <div className="text-[11px] text-[var(--ink-faint)] mb-2">Total: {formatMoney(income)}/yr</div>
+          <div className="flex flex-col gap-1">
+            {p.endorsements.map((e, i) => (
+              <div key={`e${i}`} className="text-xs text-[var(--ink-soft)] flex justify-between"><span>{e.sponsor}</span><span className="tabular-nums">{formatMoney(e.annualValue)}/yr</span></div>
+            ))}
+            {p.nilDeals.map((d, i) => (
+              <div key={`n${i}`} className="text-xs text-[var(--ink-soft)] flex justify-between"><span>{d.sponsor} (NIL)</span><span className="tabular-nums">{formatMoney(d.annualValue)}/yr</span></div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <Card>
         <SectionTitle icon="⚡">Attributes</SectionTitle>

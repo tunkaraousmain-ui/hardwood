@@ -1,10 +1,11 @@
 import { nanoid } from 'nanoid';
 import type { RngFn } from './rng';
 import { clamp, randInt, shuffle } from './rng';
-import type { Level, PlayerCharacter, ScheduledGame, Season, Team, WorldState } from './types';
+import type { Bracket, Level, PlayerCharacter, ScheduledGame, Season, Team, WorldState } from './types';
 import { emptySeasonStats } from './types';
 import { getTeam, teamRoster, allTeams } from './worldQuery';
 import { athleteOverall } from './attributes';
+import { addHistory } from './historyEngine';
 
 /** Realistic full-schedule game counts per level — every one of these is playable, see gameSimEngine.ts. */
 export const SEASON_LENGTH: Record<'hs' | 'college' | 'pro' | 'international', number> = { hs: 26, college: 30, pro: 82, international: 34 };
@@ -53,7 +54,7 @@ export function startSeason(rng: RngFn, world: WorldState, player: PlayerCharact
   team.losses = 0;
   for (const opp of opponents) { opp.wins = 0; opp.losses = 0; }
   player.seasonStats = emptySeasonStats();
-  return { year: world.year, level: player.level, teamId: team.id, schedule, results: [], phase: 'regular', madeAllStarGame: false };
+  return { year: world.year, level: player.level, teamId: team.id, schedule, results: [], phase: 'regular', madeAllStarGame: false, bracket: null };
 }
 
 export function nextUnplayedGame(season: Season): ScheduledGame | null {
@@ -136,4 +137,86 @@ export function nextLevel(level: Level): Level | null {
   const idx = order.indexOf(level);
   if (idx === -1 || idx === order.length - 1) return null;
   return order[idx + 1];
+}
+
+const BRACKET_ROUND_LABELS = ['First Round', 'Quarterfinals', 'Semifinals', 'Championship'];
+/** Standard 8-team bracket seeding: seed 0 faces seed 7, 1 faces 6, etc. */
+const SEED_PAIR_MAP = [7, 6, 5, 4, 3, 2, 1, 0];
+
+/** Ranks the player's team against its conference peers by wins to find a bracket seed — top 8 qualify, same as a real conference/league postseason field. */
+function bracketSeed(world: WorldState, season: Season): number {
+  const team = getTeam(world, season.teamId)!;
+  const peers = conferencePeers(world, team);
+  const field = [team, ...peers].sort((a, b) => b.wins - a.wins || a.losses - b.losses);
+  return field.findIndex((t) => t.id === team.id);
+}
+
+/** Picks a fresh bracket opponent for the player's next round — the other side of the bracket isn't simulated as a full tree, so this approximates "whoever won over there" with a peer team roughly matched to the round's stakes. */
+function pickBracketOpponent(rng: RngFn, world: WorldState, season: Season, excludeTeamId: string): Team {
+  const team = getTeam(world, season.teamId)!;
+  const peers = conferencePeers(world, team).filter((t) => t.id !== excludeTeamId);
+  if (peers.length === 0) return getTeam(world, excludeTeamId)!;
+  const ranked = shuffle(rng, peers).sort((a, b) => b.strength - a.strength);
+  return ranked[0];
+}
+
+function appendBracketGame(world: WorldState, season: Season, opponent: Team, roundLabel: string): void {
+  const team = getTeam(world, season.teamId)!;
+  const isHome = season.schedule.length % 2 === 0;
+  season.schedule.push({
+    id: nanoid(10),
+    week: season.schedule.length,
+    homeTeamId: isHome ? team.id : opponent.id,
+    awayTeamId: isHome ? opponent.id : team.id,
+    played: false,
+    isRivalry: false,
+    isPlayoff: true,
+    playoffRound: roundLabel,
+  });
+}
+
+/** Checks the player's team into the postseason field if they earned it (top 8 in-conference by record), and if so, seeds and schedules their own first-round bracket game. A miss just moves the season straight to the offseason, same as a real team that didn't make the cut. */
+export function beginTournament(rng: RngFn, world: WorldState, player: PlayerCharacter, season: Season, isPro: boolean): void {
+  const team = getTeam(world, season.teamId)!;
+  const seed = bracketSeed(world, season);
+  if (seed === -1 || seed >= 8) {
+    season.phase = 'offseason';
+    season.bracket = null;
+    addHistory(player, season.year, `${team.name} missed the ${isPro ? 'playoffs' : 'conference tournament'} this year.`, false);
+    return;
+  }
+  season.phase = isPro ? 'playoffs' : 'conferenceTournament';
+  const bracket: Bracket = { currentRound: 1, totalRounds: 3, roundLabel: BRACKET_ROUND_LABELS[0], championTeamId: null, championTeamName: null, playerEliminated: false };
+  season.bracket = bracket;
+  const opponentSeed = SEED_PAIR_MAP[seed] ?? (seed % 2 === 0 ? seed + 1 : seed - 1);
+  const peers = conferencePeers(world, team);
+  const field = [team, ...peers].sort((a, b) => b.wins - a.wins || a.losses - b.losses);
+  const opponent = field[opponentSeed] ?? pickBracketOpponent(rng, world, season, team.id);
+  appendBracketGame(world, season, opponent, bracket.roundLabel);
+  addHistory(player, season.year, `${team.name} earned the #${seed + 1} seed in the ${isPro ? 'playoffs' : 'conference tournament'} and will face ${opponent.name}.`, true);
+}
+
+/** Advances (or ends) the bracket after a playoff/tournament game resolves — call right after recordGameResult for any game tagged isPlayoff. Win and it's on to the next round or the title; lose and the run is over. */
+export function advanceBracket(rng: RngFn, world: WorldState, player: PlayerCharacter, season: Season, game: ScheduledGame, won: boolean): void {
+  const bracket = season.bracket;
+  if (!bracket || !game.isPlayoff) return;
+  const team = getTeam(world, season.teamId)!;
+  if (!won) {
+    bracket.playerEliminated = true;
+    season.phase = 'offseason';
+    addHistory(player, season.year, `${team.name} were eliminated in the ${game.playoffRound ?? 'postseason'}.`, false);
+    return;
+  }
+  if (bracket.currentRound >= bracket.totalRounds) {
+    bracket.championTeamId = team.id;
+    bracket.championTeamName = team.name;
+    season.phase = 'offseason';
+    addHistory(player, season.year, `${team.name} won the championship!`, true);
+    return;
+  }
+  bracket.currentRound += 1;
+  bracket.roundLabel = BRACKET_ROUND_LABELS[bracket.currentRound - 1] ?? `Round ${bracket.currentRound}`;
+  const opponent = pickBracketOpponent(rng, world, season, team.id);
+  appendBracketGame(world, season, opponent, bracket.roundLabel);
+  addHistory(player, season.year, `${team.name} advanced to the ${bracket.roundLabel} and will face ${opponent.name}.`, true);
 }
