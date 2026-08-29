@@ -34,6 +34,8 @@ function playOneGame(rng: ReturnType<typeof createRng>, game: ReturnType<typeof 
   while (!step.done) {
     if (step.value.type === 'moment') {
       step = generator.next(step.value.moment.choices[0].id);
+    } else if (step.value.type === 'outcome') {
+      step = generator.next('');
     } else {
       return step.value.result;
     }
@@ -74,5 +76,29 @@ describe('whole-game simulation produces realistic role-based scoring', () => {
     expect(result.box.points).toBeGreaterThanOrEqual(expectedPoints);
     expect(result.box.fieldGoalsAttempted).toBeGreaterThanOrEqual(result.box.fieldGoalsMade);
     expect(result.box.threesAttempted).toBeGreaterThanOrEqual(result.box.threesMade);
+  });
+});
+
+describe('post-game rating', () => {
+  it('every game gets a real 0-10 rating, and Player of the Game only fires on a genuinely elite one', () => {
+    const { game, rng } = makeTeamedGame(103);
+    game.player.role = 'starter';
+    for (let i = 0; i < 10; i++) {
+      const result = playOneGame(rng, game);
+      expect(result.rating).toBeGreaterThanOrEqual(0);
+      expect(result.rating).toBeLessThanOrEqual(10);
+      if (result.playerOfTheGame) expect(result.rating).toBeGreaterThanOrEqual(8.5);
+    }
+  });
+
+  it('a quiet bench game never earns Player of the Game', () => {
+    const { game, rng } = makeTeamedGame(104);
+    game.player.role = 'bench';
+    let anyPotg = false;
+    for (let i = 0; i < 10; i++) {
+      const result = playOneGame(rng, game);
+      if (result.playerOfTheGame) anyPotg = true;
+    }
+    expect(anyPotg).toBe(false);
   });
 });

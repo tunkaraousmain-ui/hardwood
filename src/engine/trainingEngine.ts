@@ -6,7 +6,8 @@ import { POSITION_SKILL_WEIGHTS } from './types';
 export type TrainingIntensity = 'light' | 'normal' | 'intense';
 
 const GAIN_RANGES: Record<TrainingIntensity, [number, number]> = { light: [1, 2], normal: [2, 4], intense: [3, 6] };
-const FATIGUE_COST: Record<TrainingIntensity, number> = { light: 4, normal: 10, intense: 18 };
+/** Per-skill fatigue cost — real, but sized so training several skills in one window doesn't permanently pin fatigue at 100 (recovery happens in finishGame, see store.ts). */
+const FATIGUE_COST: Record<TrainingIntensity, number> = { light: 2, normal: 5, intense: 9 };
 
 /** How much a single skill can realistically grow between now and your NEXT game — a real, modest window, not a season-long budget that empties and leaves you stuck for dozens of remaining games. Resets every time a game is played (see finishGame in store.ts), which is also when it's actually earned back — not on some invisible "next year." */
 export function perGameBudget(age: number, workEthic: number): number {
@@ -65,5 +66,15 @@ export function applyGameGrowth(rng: RngFn, player: PlayerCharacter, performance
   }
   if (chance(rng, 0.35 + pool * 0.1)) {
     player.attributes.basketballIq = clamp(player.attributes.basketballIq + randInt(rng, 1, 2), 0, 99);
+  }
+  // A real, if slow, "turned out better than scouts thought" arc — young players especially can
+  // still raise their own ceiling through real performance, not just grow into a number fixed at
+  // creation forever. Rare on its own, more likely off a genuinely great game, and it fades out
+  // by the mid-20s same as real physical/skill development does.
+  if (player.age < 25 && player.attributes.potential < 99) {
+    const growthChance = (player.age < 20 ? 0.05 : 0.025) + pool * 0.02;
+    if (chance(rng, growthChance)) {
+      player.attributes.potential = Math.min(99, player.attributes.potential + 1);
+    }
   }
 }

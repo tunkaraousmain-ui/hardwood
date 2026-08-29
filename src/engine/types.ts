@@ -92,10 +92,14 @@ export interface SeasonStats {
   turnovers: number;
   wins: number;
   losses: number;
+  fieldGoalsMade: number;
+  fieldGoalsAttempted: number;
+  threesMade: number;
+  threesAttempted: number;
 }
 
 export function emptySeasonStats(): SeasonStats {
-  return { gamesPlayed: 0, points: 0, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0, wins: 0, losses: 0 };
+  return { gamesPlayed: 0, points: 0, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0, wins: 0, losses: 0, fieldGoalsMade: 0, fieldGoalsAttempted: 0, threesMade: 0, threesAttempted: 0 };
 }
 
 export interface RankingInfo {

@@ -25,8 +25,22 @@ function normalCdf(z: number): number {
   return p;
 }
 
+/** Converts real per-game production into a rough 0-99 scale comparable to a skill overall, so a ranking can actually be pulled down by a season of quiet box scores instead of floating on talent alone forever. */
+function productionOverall(stats: Athlete['careerStats']): number {
+  if (stats.gamesPlayed === 0) return 0;
+  const composite = (stats.points + stats.rebounds + stats.assists * 1.5 + stats.steals * 2 + stats.blocks * 2) / stats.gamesPlayed;
+  return clamp(Math.round(composite * 2.2), 0, 99);
+}
+
 export function computeRanking(player: Athlete): RankingInfo {
-  const overall = athleteOverall(player);
+  const talentOverall = athleteOverall(player);
+  // Rankings start purely on talent (real recruiting rankings work the same way pre-production),
+  // then blend in what you've actually put on the floor as real games pile up — up to 45% weight
+  // by ~30 games — so a "5-star" who's actually averaging next to nothing sees that reflected,
+  // not just their skill ceiling.
+  const gamesPlayed = player.careerStats.gamesPlayed;
+  const productionWeight = clamp(gamesPlayed / 30, 0, 0.45);
+  const overall = Math.round(talentOverall * (1 - productionWeight) + productionOverall(player.careerStats) * productionWeight);
   const mean = PEER_MEAN_BY_LEVEL[player.level] ?? 45;
   const z = (overall - mean) / PEER_STDDEV;
   const percentile = clamp(Math.round(normalCdf(z) * 100), 1, 99);

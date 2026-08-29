@@ -1,10 +1,26 @@
 import { useGameStore } from '../../state/store';
 import { computeRanking, computeDraftStock } from '../../engine/rankingsEngine';
-import { computePpg } from '../../engine/seasonEngine';
+import { computePpg, perGameAvg, shootingPct } from '../../engine/seasonEngine';
+import type { SeasonStats } from '../../engine/types';
 import { Card, Pill, SectionTitle, ordinal } from '../components/Card';
 import { PlayerHeader } from '../components/PlayerHeader';
 
 const DRAFT_STOCK_HIDDEN_LEVELS = new Set(['hs_freshman', 'draft', 'retired']);
+
+function StatLine({ stats }: { stats: SeasonStats }) {
+  return (
+    <div className="grid grid-cols-4 gap-2">
+      <StatTile label="PPG" value={computePpg(stats)} />
+      <StatTile label="RPG" value={perGameAvg(stats.rebounds, stats.gamesPlayed)} />
+      <StatTile label="APG" value={perGameAvg(stats.assists, stats.gamesPlayed)} />
+      <StatTile label="SPG" value={perGameAvg(stats.steals, stats.gamesPlayed)} />
+      <StatTile label="BPG" value={perGameAvg(stats.blocks, stats.gamesPlayed)} />
+      <StatTile label="FG%" value={shootingPct(stats.fieldGoalsMade, stats.fieldGoalsAttempted)} />
+      <StatTile label="3P%" value={shootingPct(stats.threesMade, stats.threesAttempted)} />
+      <StatTile label="W-L" value={`${stats.wins}-${stats.losses}`} />
+    </div>
+  );
+}
 
 export function RankingsScreen() {
   const game = useGameStore((s) => s.game)!;
@@ -12,7 +28,6 @@ export function RankingsScreen() {
   const p = game.player;
   const ranking = computeRanking(p);
   const stock = DRAFT_STOCK_HIDDEN_LEVELS.has(p.level) ? null : computeDraftStock(p);
-  const ppg = computePpg(p.careerStats);
 
   return (
     <div className="px-4 py-4 flex flex-col gap-4 pb-24">
@@ -78,13 +93,16 @@ export function RankingsScreen() {
         </Card>
       )}
 
+      {p.seasonStats.gamesPlayed > 0 && (
+        <Card>
+          <SectionTitle icon="📊">This Season ({p.seasonStats.gamesPlayed} GP)</SectionTitle>
+          <StatLine stats={p.seasonStats} />
+        </Card>
+      )}
+
       <Card>
-        <SectionTitle icon="📊">Career Stats</SectionTitle>
-        <div className="grid grid-cols-3 gap-2">
-          <StatTile label="PPG" value={ppg} />
-          <StatTile label="GP" value={p.careerStats.gamesPlayed} />
-          <StatTile label="W-L" value={`${p.careerStats.wins}-${p.careerStats.losses}`} />
-        </div>
+        <SectionTitle icon="📊">Career Stats ({p.careerStats.gamesPlayed} GP)</SectionTitle>
+        <StatLine stats={p.careerStats} />
       </Card>
     </div>
   );

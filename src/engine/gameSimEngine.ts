@@ -126,9 +126,29 @@ export interface GameResultData {
   box: GameBoxLine;
   performance: 'great' | 'good' | 'ok' | 'poor';
   log: string[];
+  rating: number;
+  playerOfTheGame: boolean;
 }
 
-export type GameEvent = { type: 'moment'; moment: GameMoment } | { type: 'done'; result: GameResultData };
+/** A real, single post-game grade — same shape as a box-score game-score formula (points, efficiency, boards, dimes, D, care of the ball), scaled to a familiar 0-10 and nudged by the result. */
+function computeGameRating(box: GameBoxLine, won: boolean): number {
+  const missedFg = box.fieldGoalsAttempted - box.fieldGoalsMade;
+  const gameScore = box.points + box.rebounds * 0.7 + box.assists * 0.7 + box.steals * 1.7 + box.blocks * 1.7 - box.turnovers - missedFg * 0.5;
+  const rating = 2.5 + gameScore / 7 + (won ? 0.4 : -0.2);
+  return clamp(Math.round(rating * 10) / 10, 0, 10);
+}
+
+export interface MomentOutcome {
+  label: string;
+  icon: string;
+  succeeded: boolean;
+  pointsScored: number;
+  log: string;
+  scoreGapLabel: string;
+  runningPoints: number;
+}
+
+export type GameEvent = { type: 'moment'; moment: GameMoment } | { type: 'outcome'; outcome: MomentOutcome } | { type: 'done'; result: GameResultData };
 
 function approachSkillWeight(approach: GameApproach, choice: ChoiceDef): number {
   if (approach === 'aggressive' && (choice.effect === 'shot2' || choice.effect === 'shot3' || choice.effect === 'foulShots')) return 1.15;
@@ -175,11 +195,40 @@ interface TouchResult {
   log: string;
 }
 
-function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach, box: GameBoxLine): TouchResult {
+/** The one success-chance formula every touch resolves against — shared by the UI's choice preview, background auto-selection, and the actual outcome roll, so what a player sees is exactly what's simulated. */
+function computeSuccessChance(player: PlayerCharacter, choice: ChoiceDef, opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach): number {
   const skillVal = player.skills[choice.skillKey];
   const weight = approachSkillWeight(approach, choice);
   const oppFactor = choice.context === 'defense' ? opponentStrength : defenderSkill;
-  const successChance = clamp(Math.round((choice.basePct + (skillVal - oppFactor) / 2.2) * weight + player.attributes.confidence / 14 - player.fatigue / 9 + momentum / 3), 8, 95);
+  return clamp(Math.round((choice.basePct + (skillVal - oppFactor) / 2.2) * weight + player.attributes.confidence / 14 - player.fatigue / 9 + momentum / 3), 8, 95);
+}
+
+/** Realistic points-per-attempt for each effect — used to weigh a choice by actual scoring value, not raw success chance (a 66%-to-complete pass is not "better" than a 45%-to-make three the way raw percentage alone would suggest). Assists get a real, non-zero weight so playmaking stays part of the mix, just not treated as worth more than it is to YOUR own box score. */
+function pointValueEstimate(choice: ChoiceDef): number {
+  switch (choice.effect) {
+    case 'shot2': return 2;
+    case 'shot3': return 3;
+    case 'foulShots': return 1.56;
+    case 'rebound': return 1;
+    case 'assist': return 1.3;
+    case 'steal': return 2;
+    case 'block': return 2;
+    case 'contain': return 1;
+    default: return 0;
+  }
+}
+
+/** A competent rostered player doesn't deliberately pick their worst option — background (non-personal) touches pick by expected scoring value (successChance × realistic point value), same as a real player reading the game, instead of a uniform-random pick that was silently tanking ambient production. */
+function pickBackgroundChoice(player: PlayerCharacter, pool: ChoiceDef[], opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach): ChoiceDef {
+  return pool.reduce((best, c) => {
+    const bestEv = (computeSuccessChance(player, best, opponentStrength, defenderSkill, momentum, approach) / 100) * pointValueEstimate(best);
+    const cEv = (computeSuccessChance(player, c, opponentStrength, defenderSkill, momentum, approach) / 100) * pointValueEstimate(c);
+    return cEv > bestEv ? c : best;
+  }, pool[0]);
+}
+
+function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach, box: GameBoxLine): TouchResult {
+  const successChance = computeSuccessChance(player, choice, opponentStrength, defenderSkill, momentum, approach);
   const succeeded = chance(rng, successChance / 100);
   let pointsScored = 0;
   let log = '';
@@ -319,13 +368,12 @@ export function* playGame(rng: RngFn, world: WorldState, player: PlayerCharacter
 
       if (isPersonal) {
         const situation = SITUATIONS[randInt(rng, 0, SITUATIONS.length - 1)];
-        const choiceInfos: MomentChoiceInfo[] = pool.map((c) => {
-          const skillVal = player.skills[c.skillKey];
-          const weight = approachSkillWeight(approach, c);
-          const oppFactor = c.context === 'defense' ? opponent.strength : defender?.skills.defense ?? opponent.strength;
-          const pct = clamp(Math.round((c.basePct + (skillVal - oppFactor) / 2.2) * weight + player.attributes.confidence / 14 - player.fatigue / 9 + momentum / 3), 8, 95);
-          return { id: c.id, label: c.label, icon: c.icon, successChance: pct };
-        });
+        const choiceInfos: MomentChoiceInfo[] = pool.map((c) => ({
+          id: c.id,
+          label: c.label,
+          icon: c.icon,
+          successChance: computeSuccessChance(player, c, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach),
+        }));
         const moment: GameMoment = {
           index: momentIndex,
           total: totalTouches,
@@ -343,8 +391,20 @@ export function* playGame(rng: RngFn, world: WorldState, player: PlayerCharacter
         log.push(result.log);
         myScore += result.pointsScored;
         momentum = clamp(momentum + (result.succeeded ? 3 : -3), -10, 10);
+        yield {
+          type: 'outcome',
+          outcome: {
+            label: chosen.label,
+            icon: chosen.icon,
+            succeeded: result.succeeded,
+            pointsScored: result.pointsScored,
+            log: result.log,
+            scoreGapLabel: scoreGapLabel(myScore, oppScore),
+            runningPoints: box.points,
+          },
+        };
       } else {
-        const chosen = pool[randInt(rng, 0, pool.length - 1)];
+        const chosen = pickBackgroundChoice(player, pool, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach);
         const result = resolveTouch(rng, player, chosen, opponent.strength, defender?.skills.defense ?? opponent.strength, momentum, approach, box);
         myScore += result.pointsScored;
         momentum = clamp(momentum + (result.succeeded ? 1 : -1) * 0.5, -10, 10);
@@ -361,7 +421,9 @@ export function* playGame(rng: RngFn, world: WorldState, player: PlayerCharacter
   const won = myScore > oppScore;
 
   const performance: GameResultData['performance'] = box.points >= 22 || box.assists + box.points / 2 >= 18 ? 'great' : box.points >= 12 || box.assists >= 6 ? 'good' : box.points >= 4 || box.rebounds + box.assists + box.steals + box.blocks >= 4 ? 'ok' : 'poor';
+  const rating = computeGameRating(box, won);
+  const playerOfTheGame = rating >= 8.5;
 
-  const result: GameResultData = { homeScore, awayScore, won, box, performance, log };
+  const result: GameResultData = { homeScore, awayScore, won, box, performance, log, rating, playerOfTheGame };
   yield { type: 'done', result };
 }

@@ -73,6 +73,7 @@ interface StoreState {
 
   beginNextGame: (approach: GameApproach) => void;
   chooseMoment: (choiceId: string) => void;
+  advanceMoment: () => void;
   finishGame: () => void;
   sitOutInjuredGame: () => void;
 
@@ -105,9 +106,9 @@ function freshRng(seed?: number): RngFn {
 }
 
 /** Finalizes real, stat-earned awards off the season about to end — must be called while `season.year`/stats are still the just-finished season's, i.e. before startSeason() wipes seasonStats. */
-function finalizeSeasonAwards(game: GameState): void {
+function finalizeSeasonAwards(rng: RngFn, game: GameState): void {
   if (!game.season) return;
-  computeSeasonAwards(game.world, game.player, game.season.year);
+  computeSeasonAwards(rng, game.world, game.player, game.season.year);
 }
 
 export const useGameStore = create<StoreState>((set, get) => ({
@@ -179,6 +180,14 @@ export const useGameStore = create<StoreState>((set, get) => ({
     set({ liveGame: { ...liveGame, event: next.value }, version: get().version + 1 });
   },
 
+  advanceMoment: () => {
+    const { liveGame } = get();
+    if (!liveGame || liveGame.event.type !== 'outcome') return;
+    const next = liveGame.generator.next('');
+    if (next.done) return;
+    set({ liveGame: { ...liveGame, event: next.value }, version: get().version + 1 });
+  },
+
   finishGame: () => {
     const { game, liveGame } = get();
     if (!game || !game.season || !liveGame || liveGame.event.type !== 'done') return;
@@ -199,10 +208,14 @@ export const useGameStore = create<StoreState>((set, get) => ({
     game.player.fame = Math.min(99, game.player.fame + (result.performance === 'great' ? 3 : result.performance === 'good' ? 1 : 0));
     game.player.ranking = computeRanking(game.player);
     if (isDraftEligible(game.player)) game.player.draftStock = computeDraftStock(game.player);
-    game.player.fatigue = Math.max(0, game.player.fatigue - 8);
 
     applyGameGrowth(rng, game.player, result.performance);
+    // Injury risk reads the fatigue the player actually carried INTO this game — resolve it
+    // before recovery below wipes that signal away.
     maybeInjureFromGame(rng, game.player, game.world.year);
+    // Days of rest between games clear most fatigue back out — a hard training window before
+    // tipoff still costs you that game, but it doesn't snowball forever (see trainingEngine.ts).
+    game.player.fatigue = Math.round(game.player.fatigue * 0.25);
     updateScoutInterest(rng, game.player);
     maybeSignNilDeal(rng, game.world, game.player);
 
@@ -214,7 +227,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     if (scheduled.isPlayoff && game.season.bracket) {
       advanceBracket(rng, game.world, game.player, game.season, scheduled, won);
       if (game.season.phase === 'offseason') {
-        finalizeSeasonAwards(game);
+        finalizeSeasonAwards(rng, game);
         if (game.season.bracket.championTeamId === game.player.teamId) {
           const team = getTeam(game.world, game.player.teamId);
           if (team) computeChampionshipAward(game.player, game.season.year, team, team.id);
@@ -245,7 +258,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
       const won = scheduled.homeTeamId === game.player.teamId ? homeScore > awayScore : awayScore > homeScore;
       advanceBracket(rng, game.world, game.player, game.season, scheduled, won);
       if (game.season.phase === 'offseason') {
-        finalizeSeasonAwards(game);
+        finalizeSeasonAwards(rng, game);
         if (game.season.bracket.championTeamId === game.player.teamId) {
           const team = getTeam(game.world, game.player.teamId);
           if (team) computeChampionshipAward(game.player, game.season.year, team, team.id);
@@ -255,6 +268,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
 
     simulateConferenceWeek(freshRng(), game.world, game.season, scheduled.week);
     tickInjuryRecovery(game.player, 1);
+    // A full off day resting the injury clears fatigue out even more than a normal game would.
+    game.player.fatigue = Math.round(game.player.fatigue * 0.1);
     set({ version: get().version + 1 });
   },
 
@@ -267,7 +282,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     if (!game.season) return { kind: 'none' };
     if (!seasonComplete(game.season)) return { kind: 'none' };
 
-    if (game.season.phase === 'regular' && (p.level.startsWith('college') || p.level === 'pro')) {
+    if (game.season.phase === 'regular' && (p.level.startsWith('hs_') || p.level.startsWith('college') || p.level === 'pro')) {
       return { kind: 'tournamentStart' };
     }
 
@@ -294,7 +309,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     const rng = freshRng();
     const isPro = game.player.level === 'pro';
     beginTournament(rng, game.world, game.player, game.season, isPro);
-    if (game.season.phase === 'offseason') finalizeSeasonAwards(game);
+    if (game.season.phase === 'offseason') finalizeSeasonAwards(rng, game);
     set({ version: get().version + 1 });
   },
 
@@ -318,7 +333,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
     }
 
     if (p.pathway === 'international' && p.level === 'intl_academy') {
-      finalizeSeasonAwards(game);
+      finalizeSeasonAwards(rng, game);
       p.age += 1;
       advanceWorldYear(rng, game.world, p);
       resetTrainingWindow(p);
@@ -335,7 +350,7 @@ export const useGameStore = create<StoreState>((set, get) => ({
 
     // HS freshman/sophomore/junior — the only remaining case continueSeason() handles,
     // auto-advancing a grade with no decision required (see pendingDecision()).
-    finalizeSeasonAwards(game);
+    finalizeSeasonAwards(rng, game);
     const next = nextLevel(p.level);
     p.age += 1;
     advanceWorldYear(rng, game.world, p);
@@ -390,8 +405,8 @@ export const useGameStore = create<StoreState>((set, get) => ({
   chooseStayOverseas: () => {
     const { game } = get();
     if (!game) return;
-    finalizeSeasonAwards(game);
     const rng = freshRng();
+    finalizeSeasonAwards(rng, game);
     game.player.yearsPro += 1;
     game.player.money += 40000;
     game.player.age += 1;

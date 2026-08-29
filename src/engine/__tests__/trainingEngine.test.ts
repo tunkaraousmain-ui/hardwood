@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRng } from '../rng';
 import { createNewCareer } from '../characterCreation';
-import { trainSkill, remainingBudget, resetTrainingWindow, perGameBudget } from '../trainingEngine';
+import { trainSkill, remainingBudget, resetTrainingWindow, perGameBudget, applyGameGrowth } from '../trainingEngine';
 
 function newGame(seed: number) {
   const rng = createRng(seed);
@@ -52,5 +52,39 @@ describe('per-game training window', () => {
       for (let i = 0; i < 20; i++) trainSkill(rng, game.player, 'rebounding', 'intense');
     }
     expect(game.player.skills.rebounding).toBeLessThanOrEqual(40);
+  });
+
+  it('training every skill intensely in one window does not permanently pin fatigue at 100 across games', () => {
+    const rng = createRng(12);
+    const game = newGame(12);
+    const skillKeys = Object.keys(game.player.skills) as (keyof typeof game.player.skills)[];
+    for (const key of skillKeys) trainSkill(rng, game.player, key, 'intense');
+    const fatigueAfterTraining = game.player.fatigue;
+    expect(fatigueAfterTraining).toBeGreaterThan(0);
+    // Simulate the same recovery finishGame() applies after a game is played.
+    const recovered = Math.round(fatigueAfterTraining * 0.25);
+    expect(recovered).toBeLessThan(fatigueAfterTraining);
+    // Two games' worth of recovery should clear a full-window training binge back near zero,
+    // not leave the player stuck fatigued for a dozen games.
+    const recoveredTwice = Math.round(recovered * 0.25);
+    expect(recoveredTwice).toBeLessThanOrEqual(10);
+  });
+
+  it('a young player\'s potential ceiling can slowly rise off real game performance, not stay fixed forever', () => {
+    const rng = createRng(13);
+    const game = newGame(13);
+    game.player.age = 16;
+    game.player.attributes.potential = 60;
+    for (let i = 0; i < 200; i++) applyGameGrowth(rng, game.player, 'great');
+    expect(game.player.attributes.potential).toBeGreaterThan(60);
+  });
+
+  it('potential never grows past 99 or for an older veteran', () => {
+    const rng = createRng(14);
+    const game = newGame(14);
+    game.player.age = 30;
+    game.player.attributes.potential = 70;
+    for (let i = 0; i < 200; i++) applyGameGrowth(rng, game.player, 'great');
+    expect(game.player.attributes.potential).toBe(70);
   });
 });

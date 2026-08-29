@@ -29,6 +29,14 @@ export function generateRecruitingOffers(rng: RngFn, world: WorldState, player: 
     const tier = college.tier as RecruitingProgramTier;
     offers.push({ collegeId: college.id, collegeName: college.name, tier, scholarshipValue: TIER_SCHOLARSHIP[tier], visitNote: pick(rng, VISIT_NOTES[tier]) });
   }
+  // Never a true dead end — same principle as an undrafted player still landing a two-way deal.
+  // Even a bad-luck recruiting cycle leaves at least one open door (walking on somewhere small),
+  // instead of silently leaving a senior with zero options besides skipping college outright.
+  if (offers.length === 0 && eligible.length > 0) {
+    const fallback = shuffled[0];
+    const tier = fallback.tier as RecruitingProgramTier;
+    offers.push({ collegeId: fallback.id, collegeName: fallback.name, tier, scholarshipValue: TIER_SCHOLARSHIP[tier], visitNote: pick(rng, VISIT_NOTES[tier]) });
+  }
   player.recruitingOffers = offers;
   if (offers.length > 0) addHistory(player, world.year, `${player.firstName} received ${offers.length} college scholarship offer${offers.length > 1 ? 's' : ''}.`, true);
   return offers;

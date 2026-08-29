@@ -87,7 +87,7 @@ export function simulateConferenceWeek(rng: RngFn, world: WorldState, season: Se
   }
 }
 
-export function recordGameResult(world: WorldState, player: PlayerCharacter, season: Season, game: ScheduledGame, homeScore: number, awayScore: number, playerBox: { points: number; rebounds: number; assists: number; steals: number; blocks: number; turnovers: number } | null, performance: 'great' | 'good' | 'ok' | 'poor' | null, notableMoments: string[]): void {
+export function recordGameResult(world: WorldState, player: PlayerCharacter, season: Season, game: ScheduledGame, homeScore: number, awayScore: number, playerBox: { points: number; rebounds: number; assists: number; steals: number; blocks: number; turnovers: number; fieldGoalsMade?: number; fieldGoalsAttempted?: number; threesMade?: number; threesAttempted?: number } | null, performance: 'great' | 'good' | 'ok' | 'poor' | null, notableMoments: string[]): void {
   game.played = true;
   const homeTeam = getTeam(world, game.homeTeamId)!;
   const awayTeam = getTeam(world, game.awayTeamId)!;
@@ -105,6 +105,10 @@ export function recordGameResult(world: WorldState, player: PlayerCharacter, sea
     player.seasonStats.steals += playerBox.steals;
     player.seasonStats.blocks += playerBox.blocks;
     player.seasonStats.turnovers += playerBox.turnovers;
+    player.seasonStats.fieldGoalsMade += playerBox.fieldGoalsMade ?? 0;
+    player.seasonStats.fieldGoalsAttempted += playerBox.fieldGoalsAttempted ?? 0;
+    player.seasonStats.threesMade += playerBox.threesMade ?? 0;
+    player.seasonStats.threesAttempted += playerBox.threesAttempted ?? 0;
     if (won) player.seasonStats.wins += 1; else player.seasonStats.losses += 1;
 
     player.careerStats.gamesPlayed += 1;
@@ -114,6 +118,10 @@ export function recordGameResult(world: WorldState, player: PlayerCharacter, sea
     player.careerStats.steals += playerBox.steals;
     player.careerStats.blocks += playerBox.blocks;
     player.careerStats.turnovers += playerBox.turnovers;
+    player.careerStats.fieldGoalsMade += playerBox.fieldGoalsMade ?? 0;
+    player.careerStats.fieldGoalsAttempted += playerBox.fieldGoalsAttempted ?? 0;
+    player.careerStats.threesMade += playerBox.threesMade ?? 0;
+    player.careerStats.threesAttempted += playerBox.threesAttempted ?? 0;
     if (won) player.careerStats.wins += 1; else player.careerStats.losses += 1;
   }
 }
@@ -124,6 +132,16 @@ export function seasonComplete(season: Season): boolean {
 
 export function computePpg(stats: { points: number; gamesPlayed: number }): number {
   return stats.gamesPlayed === 0 ? 0 : Math.round((stats.points / stats.gamesPlayed) * 10) / 10;
+}
+
+/** Per-game average for any counting stat — RPG/APG/SPG/BPG all share this shape. */
+export function perGameAvg(total: number, gamesPlayed: number): number {
+  return gamesPlayed === 0 ? 0 : Math.round((total / gamesPlayed) * 10) / 10;
+}
+
+/** Shooting percentage, 0-100 — 0 on no attempts rather than NaN/Infinity. */
+export function shootingPct(made: number, attempted: number): number {
+  return attempted === 0 ? 0 : Math.round((made / attempted) * 1000) / 10;
 }
 
 export function averageTeamOverall(world: WorldState, player: PlayerCharacter, team: Team): number {

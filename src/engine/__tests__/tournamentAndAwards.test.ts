@@ -6,7 +6,6 @@ import { startSeason, beginTournament, advanceBracket, nextUnplayedGame, recordG
 import { computeSeasonAwards } from '../awardsEngine';
 import { canHaveAgent } from '../agentEngine';
 import { maybeInjureFromGame, tickInjuryRecovery } from '../injuryEngine';
-import { getTeam } from '../worldQuery';
 
 function makeCollegeTeamedGame(seed: number) {
   const rng = createRng(seed);
@@ -68,16 +67,20 @@ describe('postseason bracket', () => {
 
 describe('season awards', () => {
   it('the league\'s statistical leader is named MVP', () => {
-    const { game } = makeCollegeTeamedGame(203);
-    const team = getTeam(game.world, game.player.teamId)!;
+    const { game, rng } = makeCollegeTeamedGame(203);
     game.player.seasonStats = { ...game.player.seasonStats, gamesPlayed: 20, points: 700, rebounds: 100, assists: 100, steals: 20, blocks: 10, turnovers: 40, wins: 15, losses: 5 };
-    for (const id of team.roster) {
-      const npc = game.world.npcs[id];
-      if (npc) npc.seasonStats = { ...npc.seasonStats, gamesPlayed: 20, points: 100 };
-    }
-    const awards = computeSeasonAwards(game.world, game.player, game.world.year);
+    const awards = computeSeasonAwards(rng, game.world, game.player, game.world.year);
     expect(awards.some((a) => a.type === 'mvp')).toBe(true);
     expect(game.player.awards.length).toBeGreaterThan(0);
+  });
+
+  it('a mediocre scorer does NOT win MVP just because NPC stats are unsimulated', () => {
+    const { game, rng } = makeCollegeTeamedGame(208);
+    // A modest bench-level season — 5 PPG on a bad record — should lose to the
+    // synthetic production of a full slate of NPC teammates and conference peers.
+    game.player.seasonStats = { ...game.player.seasonStats, gamesPlayed: 20, points: 100, rebounds: 30, assists: 20, steals: 5, blocks: 2, turnovers: 20, wins: 4, losses: 16 };
+    const awards = computeSeasonAwards(rng, game.world, game.player, game.world.year);
+    expect(awards.some((a) => a.type === 'mvp')).toBe(false);
   });
 });
 

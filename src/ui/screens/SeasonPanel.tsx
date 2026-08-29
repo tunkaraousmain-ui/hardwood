@@ -10,6 +10,7 @@ export function SeasonPanel() {
   const lastGameResult = useGameStore((s) => s.lastGameResult);
   const beginNextGame = useGameStore((s) => s.beginNextGame);
   const chooseMoment = useGameStore((s) => s.chooseMoment);
+  const advanceMoment = useGameStore((s) => s.advanceMoment);
   const finishGame = useGameStore((s) => s.finishGame);
   const sitOutInjuredGame = useGameStore((s) => s.sitOutInjuredGame);
   useGameStore((s) => s.version);
@@ -45,21 +46,48 @@ export function SeasonPanel() {
         </Card>
       );
     }
+
+    if (liveGame.event.type === 'outcome') {
+      const o = liveGame.event.outcome;
+      return (
+        <Card className={o.succeeded ? 'border-[var(--good)]/40' : 'border-[var(--bad)]/40'}>
+          <div className="flex flex-col items-center text-center py-4">
+            <span className="text-4xl mb-2">{o.icon}</span>
+            <div className={`text-xl font-black mb-1 ${o.succeeded ? 'text-[var(--good)]' : 'text-[var(--bad)]'}`} style={{ fontFamily: 'var(--font-display)' }}>
+              {o.pointsScored > 0 ? `+${o.pointsScored} PTS` : o.succeeded ? o.label : 'No Good'}
+            </div>
+            <p className="text-sm text-[var(--ink-soft)] mb-3">{o.log}</p>
+            <Pill tone={o.scoreGapLabel.startsWith('Up') ? 'good' : o.scoreGapLabel.startsWith('Down') ? 'bad' : undefined}>{o.scoreGapLabel}</Pill>
+          </div>
+          <PrimaryButton onClick={advanceMoment}>Continue</PrimaryButton>
+        </Card>
+      );
+    }
+
     const result = liveGame.event.result;
     const perfLabel = { great: 'Standout Performance', good: 'Solid Performance', ok: 'Decent Performance', poor: 'Rough Outing' }[result.performance];
     return (
       <Card>
-        <div className={`text-lg font-black mb-1 ${result.won ? 'text-[var(--good)]' : 'text-[var(--bad)]'}`} style={{ fontFamily: 'var(--font-display)' }}>
-          {result.won ? 'Victory' : 'Defeat'} · {result.homeScore}-{result.awayScore}
+        <div className="flex items-center justify-between mb-1">
+          <div className={`text-lg font-black ${result.won ? 'text-[var(--good)]' : 'text-[var(--bad)]'}`} style={{ fontFamily: 'var(--font-display)' }}>
+            {result.won ? 'Victory' : 'Defeat'} · {result.homeScore}-{result.awayScore}
+          </div>
+          <div className="flex flex-col items-end shrink-0">
+            <span className="text-xl font-black tabular-nums">{result.rating.toFixed(1)}</span>
+            <span className="text-[9px] uppercase text-[var(--ink-faint)] font-semibold">Rating</span>
+          </div>
         </div>
-        <div className="text-xs text-[var(--ink-faint)] mb-3">{perfLabel}</div>
+        <div className="flex items-center gap-2 mb-3">
+          <span className="text-xs text-[var(--ink-faint)]">{perfLabel}</span>
+          {result.playerOfTheGame && <Pill tone="gold">⭐ Player of the Game</Pill>}
+        </div>
         <div className="grid grid-cols-3 gap-2 mb-3">
           <StatTile label="PTS" value={result.box.points} />
           <StatTile label="REB" value={result.box.rebounds} />
           <StatTile label="AST" value={result.box.assists} />
         </div>
         <div className="flex flex-col gap-1 mb-4">
-          {result.log.slice(-4).map((l, i) => (
+          {result.log.slice(-4).map((l: string, i: number) => (
             <div key={i} className="text-[11px] text-[var(--ink-faint)]">{l}</div>
           ))}
         </div>
@@ -91,8 +119,9 @@ export function SeasonPanel() {
         <StatTile label="Games Left" value={season.schedule.filter((g) => !g.played).length} />
       </div>
       {lastGameResult && (
-        <div className="mb-3 text-[11px] text-[var(--ink-faint)]">
-          Last game: {lastGameResult.won ? 'W' : 'L'} — {lastGameResult.box.points} pts, {lastGameResult.box.assists} ast
+        <div className="mb-3 text-[11px] text-[var(--ink-faint)] flex items-center gap-1.5">
+          <span>Last game: {lastGameResult.won ? 'W' : 'L'} — {lastGameResult.box.points} pts, {lastGameResult.box.assists} ast · {lastGameResult.rating.toFixed(1)} rating</span>
+          {lastGameResult.playerOfTheGame && <span title="Player of the Game">⭐</span>}
         </div>
       )}
       {p.injury ? (

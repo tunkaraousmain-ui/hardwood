@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useGameStore } from '../../state/store';
 import { SKILL_KEYS, SKILL_LABELS } from '../../engine/types';
-import { athleteOverall } from '../../engine/attributes';
+import { athleteOverall, potentialGrade } from '../../engine/attributes';
 import { remainingBudget } from '../../engine/trainingEngine';
 import { canHaveAgent } from '../../engine/agentEngine';
 import { totalAnnualIncome } from '../../engine/contractEngine';
@@ -50,13 +50,21 @@ export function RosterScreen() {
         <div className="flex flex-col gap-3">
           {SKILL_KEYS.map((k) => {
             const budget = remainingBudget(p, k);
-            const capped = budget <= 0 || !!p.injury;
+            const atCeiling = p.skills[k] >= p.attributes.potential;
+            const capped = budget <= 0 || !!p.injury || atCeiling;
+            const capMessage = p.injury
+              ? 'Resting the injury'
+              : atCeiling
+                ? 'At your potential ceiling — needs a real breakthrough to grow'
+                : budget <= 0
+                  ? 'Maxed until your next game'
+                  : `+${budget} left until your next game`;
             return (
               <div key={k}>
                 <div className="flex items-center justify-between mb-1">
                   <div>
                     <div className="text-xs font-semibold">{SKILL_LABELS[k]}</div>
-                    <div className="text-[9px] text-[var(--ink-faint)]">{capped ? (p.injury ? 'Resting the injury' : 'Maxed until your next game') : `+${budget} left until your next game`}</div>
+                    <div className="text-[9px] text-[var(--ink-faint)]">{capMessage}</div>
                   </div>
                   <span className="text-xs font-bold tabular-nums">{p.skills[k]}</span>
                 </div>
@@ -123,6 +131,13 @@ export function RosterScreen() {
           <StatBar label="Work Ethic" value={p.attributes.workEthic} />
           <StatBar label="Confidence" value={p.attributes.confidence} />
           <StatBar label="Basketball IQ" value={p.attributes.basketballIq} />
+        </div>
+        <div className="mt-3 pt-3 border-t border-[var(--border-soft)] flex items-center justify-between">
+          <div>
+            <div className="text-xs font-semibold">Potential Ceiling</div>
+            <div className="text-[9px] text-[var(--ink-faint)]">{potentialGrade(p.attributes.potential)} — the hard cap every skill trains toward. Can inch up slightly while you're young and playing well.</div>
+          </div>
+          <span className="text-sm font-black tabular-nums shrink-0 ml-2">{p.attributes.potential}</span>
         </div>
       </Card>
 
