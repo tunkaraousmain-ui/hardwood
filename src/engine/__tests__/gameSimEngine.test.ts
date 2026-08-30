@@ -102,3 +102,48 @@ describe('post-game rating', () => {
     expect(anyPotg).toBe(false);
   });
 });
+
+describe('shot chart tracking', () => {
+  it('every field-goal attempt (make or miss) lands a real, in-bounds shot on the chart', () => {
+    const { game, rng } = makeTeamedGame(105);
+    game.player.role = 'starter';
+    let sawMake = false;
+    let sawMiss = false;
+    for (let i = 0; i < 10; i++) {
+      const result = playOneGame(rng, game);
+      // The chart should track exactly the real field-goal attempts, not free throws/assists/etc.
+      expect(result.box.shots.length).toBe(result.box.fieldGoalsAttempted);
+      expect(result.box.shots.filter((s) => s.made).length).toBe(result.box.fieldGoalsMade);
+      expect(result.box.shots.filter((s) => s.value === 3).length).toBe(result.box.threesAttempted);
+      for (const shot of result.box.shots) {
+        expect(shot.x).toBeGreaterThanOrEqual(0);
+        expect(shot.x).toBeLessThanOrEqual(100);
+        expect(shot.y).toBeGreaterThanOrEqual(0);
+        expect(shot.y).toBeLessThanOrEqual(47);
+        if (shot.made) sawMake = true; else sawMiss = true;
+      }
+    }
+    expect(sawMake).toBe(true);
+    expect(sawMiss).toBe(true);
+  });
+
+  it('a shooting guard, who has an actual three-point choice in their pool, attempts real threes', () => {
+    const rng = createRng(106);
+    const game = createNewCareer(rng, {
+      firstName: 'Sim', lastName: 'Shooter', gender: 'male', jerseyNumber: 2,
+      appearance: { skinTone: '#000', hairColor: '#000', hairStyle: 'Short' },
+      pathway: 'usa', positionPreference: 'SG',
+    }, 2026);
+    let made = false;
+    for (let i = 0; i < 80 && !made; i++) made = attemptTryout(rng, game.player, game.world)?.made ?? false;
+    if (!made) throw new Error('setup failed to make the team');
+    game.season = startSeason(rng, game.world, game.player, null);
+    game.player.role = 'starter';
+    let sawThree = false;
+    for (let i = 0; i < 10 && !sawThree; i++) {
+      const result = playOneGame(rng, game);
+      if (result.box.shots.some((s) => s.value === 3)) sawThree = true;
+    }
+    expect(sawThree).toBe(true);
+  });
+});

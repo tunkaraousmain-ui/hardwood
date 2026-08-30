@@ -11,8 +11,16 @@ function composite(stats: Athlete['seasonStats']): number {
   return (stats.points + stats.rebounds + stats.assists * 1.5 + stats.steals * 2 + stats.blocks * 2) / stats.gamesPlayed;
 }
 
-/** NPCs never have their individual games simulated (only team wins/losses are), so their seasonStats sit at zero forever — comparing awards against that would let literally any real point total win MVP by default. This synthesizes a believable per-game composite instead: usage (and so production) naturally concentrates in a team's best players, tapering down the roster, scaled by each NPC's own skill — the same shape real box scores take without needing to simulate every NPC's every game. */
-function syntheticNpcComposite(rng: RngFn, npc: Athlete, usageRank: number): number {
+export interface SyntheticStatLine {
+  ppg: number;
+  rpg: number;
+  apg: number;
+  spg: number;
+  bpg: number;
+}
+
+/** NPCs never have their individual games simulated (only team wins/losses are), so their seasonStats sit at zero forever — comparing awards (or league leaderboards, see leadersEngine.ts) against that would let literally any real number win by default. This synthesizes a believable per-game line instead: usage (and so production) naturally concentrates in a team's best players, tapering down the roster, scaled by each NPC's own skill — the same shape real box scores take without needing to simulate every NPC's every game. */
+export function syntheticNpcStatLine(rng: RngFn, npc: Athlete, usageRank: number): SyntheticStatLine {
   const tierPpg = usageRank === 0 ? 22 : usageRank === 1 ? 17 : usageRank <= 3 ? 12 : usageRank <= 6 ? 7 : 3;
   const overall = athleteOverall(npc);
   const ppg = clamp(tierPpg + (overall - 55) / 6 + gaussian(rng, 0, 2.5), 0.5, 34);
@@ -22,11 +30,15 @@ function syntheticNpcComposite(rng: RngFn, npc: Athlete, usageRank: number): num
   const spg = clamp(1 + gaussian(rng, 0, 0.6), 0, 4);
   const blockRate = npc.position === 'C' || npc.position === 'PF' ? 1 : 0.3;
   const bpg = clamp(blockRate + gaussian(rng, 0, 0.5), 0, 4);
-  return ppg + rpg + apg * 1.5 + spg * 2 + bpg * 2;
+  return { ppg, rpg, apg, spg, bpg };
+}
+
+function compositeFromLine(line: SyntheticStatLine): number {
+  return line.ppg + line.rpg + line.apg * 1.5 + line.spg * 2 + line.bpg * 2;
 }
 
 /** Ranks a roster by real ability (best player first) — real teams naturally funnel usage to their best players even without this game tracking an explicit minutes/role history for every NPC. */
-function rosterByUsage(world: WorldState, player: PlayerCharacter, team: Team): Athlete[] {
+export function rosterByUsage(world: WorldState, player: PlayerCharacter, team: Team): Athlete[] {
   return teamRoster(world, player, team).sort((a, b) => athleteOverall(b) - athleteOverall(a));
 }
 
@@ -40,13 +52,13 @@ export function computeSeasonAwards(rng: RngFn, world: WorldState, player: Playe
     const ranked = rosterByUsage(world, player, peerTeam);
     ranked.forEach((athlete, usageRank) => {
       if (athlete.id === player.id) return;
-      pool.push({ id: athlete.id, score: syntheticNpcComposite(rng, athlete, usageRank) });
+      pool.push({ id: athlete.id, score: compositeFromLine(syntheticNpcStatLine(rng, athlete, usageRank)) });
     });
   }
   const ownRanked = rosterByUsage(world, player, team);
   ownRanked.forEach((athlete, usageRank) => {
     if (athlete.id === player.id) return;
-    pool.push({ id: athlete.id, score: syntheticNpcComposite(rng, athlete, usageRank) });
+    pool.push({ id: athlete.id, score: compositeFromLine(syntheticNpcStatLine(rng, athlete, usageRank)) });
   });
   pool.sort((a, b) => b.score - a.score);
   const rank = pool.findIndex((p) => p.id === player.id);

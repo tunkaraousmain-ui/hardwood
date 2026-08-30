@@ -1,9 +1,10 @@
 import { useGameStore } from '../../state/store';
 import { APPROACHES } from '../../engine/gameSimEngine';
-import { nextUnplayedGame, computePpg } from '../../engine/seasonEngine';
+import { nextUnplayedGame, computePpg, shootingPct } from '../../engine/seasonEngine';
 import { getTeam } from '../../engine/worldQuery';
 import { Card, Pill, PrimaryButton, SecondaryButton } from '../components/Card';
 import { BracketTrack } from '../components/BracketTrack';
+import { ShotChart } from '../components/ShotChart';
 
 export function SeasonPanel() {
   const game = useGameStore((s) => s.game)!;
@@ -121,6 +122,21 @@ export function SeasonPanel() {
           <StatTile label="REB" value={result.box.rebounds} />
           <StatTile label="AST" value={result.box.assists} />
         </div>
+        {result.box.fieldGoalsAttempted > 0 && (
+          <div className="rounded-xl bg-[var(--bg-tint)] border border-[var(--border-soft)] p-2.5 mb-3">
+            <div className="flex items-center justify-between mb-2 px-0.5">
+              <span className="text-[10px] uppercase tracking-wide font-bold text-[var(--ink-faint)]">
+                {result.box.fieldGoalsMade}/{result.box.fieldGoalsAttempted} FG ({shootingPct(result.box.fieldGoalsMade, result.box.fieldGoalsAttempted)}%)
+              </span>
+              {result.box.threesAttempted > 0 && (
+                <span className="text-[10px] uppercase tracking-wide font-bold text-[var(--ink-faint)]">
+                  {result.box.threesMade}/{result.box.threesAttempted} 3PT ({shootingPct(result.box.threesMade, result.box.threesAttempted)}%)
+                </span>
+              )}
+            </div>
+            <ShotChart shots={result.box.shots} />
+          </div>
+        )}
         <div className="flex flex-col gap-1 mb-4">
           {result.log.slice(-4).map((l: string, i: number) => (
             <div key={i} className="text-[11px] text-[var(--ink-faint)]">{l}</div>

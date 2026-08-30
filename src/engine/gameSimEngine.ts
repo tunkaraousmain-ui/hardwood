@@ -103,6 +103,14 @@ export interface GameMoment {
   choices: MomentChoiceInfo[];
 }
 
+/** One field-goal attempt's court location, for the post-game shot chart — a stylized half-court (x: 0-100 baseline to baseline, y: 0-47 hoop to half-court), not a literal simulated trajectory. Free throws aren't shots on the chart, so foulShots/assist/rebound(non-putback)/steal/block/contain never add one. */
+export interface ShotAttempt {
+  x: number;
+  y: number;
+  made: boolean;
+  value: 2 | 3;
+}
+
 export interface GameBoxLine {
   points: number;
   rebounds: number;
@@ -114,10 +122,11 @@ export interface GameBoxLine {
   fieldGoalsAttempted: number;
   threesMade: number;
   threesAttempted: number;
+  shots: ShotAttempt[];
 }
 
 function emptyBox(): GameBoxLine {
-  return { points: 0, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0, fieldGoalsMade: 0, fieldGoalsAttempted: 0, threesMade: 0, threesAttempted: 0 };
+  return { points: 0, rebounds: 0, assists: 0, steals: 0, blocks: 0, turnovers: 0, fieldGoalsMade: 0, fieldGoalsAttempted: 0, threesMade: 0, threesAttempted: 0, shots: [] };
 }
 
 export interface GameResultData {
@@ -228,6 +237,26 @@ function pickBackgroundChoice(player: PlayerCharacter, pool: ChoiceDef[], oppone
   }, pool[0]);
 }
 
+/** Stylized base court location per choice — not a literal simulated trajectory, just enough zone realism (rim/paint/midrange/three) to make the shot chart mean something. x: 0-100 baseline to baseline, y: 0-47 hoop to half-court. */
+const SHOT_ZONE_BY_CHOICE: Record<string, { x: number; y: number; jitter: number }> = {
+  pullup: { x: 46, y: 17, jitter: 6 },
+  drive: { x: 50, y: 4, jitter: 4 },
+  catchshoot: { x: 20, y: 23, jitter: 5 },
+  closeout: { x: 50, y: 11, jitter: 4 },
+  midrange: { x: 32, y: 18, jitter: 5 },
+  slash: { x: 50, y: 4, jitter: 4 },
+  postup: { x: 40, y: 7, jitter: 3 },
+  backdown: { x: 60, y: 7, jitter: 3 },
+  roll: { x: 50, y: 3, jitter: 3 },
+  putback: { x: 50, y: 3, jitter: 3 },
+  orb: { x: 50, y: 3, jitter: 3 },
+};
+
+function shotLocation(rng: RngFn, choiceId: string): { x: number; y: number } {
+  const base = SHOT_ZONE_BY_CHOICE[choiceId] ?? { x: 50, y: 15, jitter: 8 };
+  return { x: clamp(Math.round(base.x + randInt(rng, -base.jitter, base.jitter)), 0, 100), y: clamp(Math.round(base.y + randInt(rng, -base.jitter, base.jitter)), 0, 47) };
+}
+
 function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, opponentStrength: number, defenderSkill: number, momentum: number, approach: GameApproach, box: GameBoxLine, fitBonus = 0): TouchResult {
   const successChance = computeSuccessChance(player, choice, opponentStrength, defenderSkill, momentum, approach, fitBonus);
   const succeeded = chance(rng, successChance / 100);
@@ -242,6 +271,7 @@ function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, op
         box.points += 2;
         pointsScored = 2;
         log = `${choice.label} — good, plus 2.`;
+        box.shots.push({ ...shotLocation(rng, choice.id), made: true, value: 2 });
         break;
       }
       case 'shot3': {
@@ -252,6 +282,7 @@ function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, op
         box.points += 3;
         pointsScored = 3;
         log = `${choice.label} — splash, plus 3.`;
+        box.shots.push({ ...shotLocation(rng, choice.id), made: true, value: 3 });
         break;
       }
       case 'foulShots': {
@@ -268,8 +299,10 @@ function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, op
       }
       case 'rebound': {
         box.rebounds += 1;
-        if (chance(rng, 0.5)) { box.points += 2; box.fieldGoalsAttempted += 1; box.fieldGoalsMade += 1; pointsScored = 2; log = 'Offensive rebound, put back in!'; }
-        else log = 'Offensive rebound, kept possession alive.';
+        if (chance(rng, 0.5)) {
+          box.points += 2; box.fieldGoalsAttempted += 1; box.fieldGoalsMade += 1; pointsScored = 2; log = 'Offensive rebound, put back in!';
+          box.shots.push({ ...shotLocation(rng, choice.id), made: true, value: 2 });
+        } else log = 'Offensive rebound, kept possession alive.';
         break;
       }
       case 'steal': {
@@ -290,7 +323,10 @@ function resolveTouch(rng: RngFn, player: PlayerCharacter, choice: ChoiceDef, op
   } else {
     if (choice.context === 'offense') {
       if (choice.effect === 'assist') { box.turnovers += 1; log = 'Pass picked off — turnover.'; }
-      else if (choice.effect === 'shot2' || choice.effect === 'shot3') { box.fieldGoalsAttempted += 1; if (choice.effect === 'shot3') box.threesAttempted += 1; log = 'The defense forces a miss.'; }
+      else if (choice.effect === 'shot2' || choice.effect === 'shot3') {
+        box.fieldGoalsAttempted += 1; if (choice.effect === 'shot3') box.threesAttempted += 1; log = 'The defense forces a miss.';
+        box.shots.push({ ...shotLocation(rng, choice.id), made: false, value: choice.effect === 'shot3' ? 3 : 2 });
+      }
       else log = "Couldn't quite finish the play.";
     } else {
       log = choice.id === 'gamble' ? 'Gambled and got beat — easy bucket the other way.' : 'Your assignment scores anyway.';

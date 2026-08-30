@@ -17,7 +17,7 @@ function makeGame(seed: number) {
 function makeResult(overrides: Partial<GameResultData>): GameResultData {
   return {
     homeScore: 100, awayScore: 90, won: true,
-    box: { points: 10, rebounds: 4, assists: 3, steals: 1, blocks: 0, turnovers: 2, fieldGoalsMade: 4, fieldGoalsAttempted: 9, threesMade: 1, threesAttempted: 2 },
+    box: { points: 10, rebounds: 4, assists: 3, steals: 1, blocks: 0, turnovers: 2, fieldGoalsMade: 4, fieldGoalsAttempted: 9, threesMade: 1, threesAttempted: 2, shots: [] },
     performance: 'good', log: [], rating: 6, playerOfTheGame: false,
     ...overrides,
   };
@@ -62,11 +62,11 @@ describe('coach trust and teammate chemistry', () => {
     expect(game.player.teammates.length).toBeGreaterThan(0);
 
     const startChem = game.player.teammates[0].chemistry;
-    applyTeammateChemistry(game.player, makeResult({ won: true, box: { points: 20, rebounds: 4, assists: 8, steals: 1, blocks: 0, turnovers: 1, fieldGoalsMade: 8, fieldGoalsAttempted: 14, threesMade: 2, threesAttempted: 4 } }));
+    applyTeammateChemistry(game.player, makeResult({ won: true, box: { points: 20, rebounds: 4, assists: 8, steals: 1, blocks: 0, turnovers: 1, fieldGoalsMade: 8, fieldGoalsAttempted: 14, threesMade: 2, threesAttempted: 4, shots: [] } }));
     expect(game.player.teammates[0].chemistry).toBeGreaterThan(startChem);
 
     game.player.teammates[0].chemistry = 50;
-    applyTeammateChemistry(game.player, makeResult({ won: false, box: { points: 30, rebounds: 2, assists: 0, steals: 0, blocks: 0, turnovers: 4, fieldGoalsMade: 10, fieldGoalsAttempted: 22, threesMade: 2, threesAttempted: 8 } }));
+    applyTeammateChemistry(game.player, makeResult({ won: false, box: { points: 30, rebounds: 2, assists: 0, steals: 0, blocks: 0, turnovers: 4, fieldGoalsMade: 10, fieldGoalsAttempted: 22, threesMade: 2, threesAttempted: 8, shots: [] } }));
     expect(game.player.teammates[0].chemistry).toBeLessThan(50);
   });
 

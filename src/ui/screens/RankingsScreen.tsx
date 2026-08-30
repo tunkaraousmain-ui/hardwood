@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { useGameStore } from '../../state/store';
 import { computeRanking, computeDraftStock } from '../../engine/rankingsEngine';
 import { computePpg, perGameAvg, shootingPct } from '../../engine/seasonEngine';
-import type { SeasonStats } from '../../engine/types';
+import { computeLeagueLeaders, LEADER_CATEGORIES, LEADER_CATEGORY_LABELS, type LeaderCategory } from '../../engine/leadersEngine';
+import { createRng } from '../../engine/rng';
+import type { GameState, SeasonStats } from '../../engine/types';
 import { Card, Pill, SectionTitle, ordinal } from '../components/Card';
 import { PlayerHeader } from '../components/PlayerHeader';
 
@@ -19,6 +22,54 @@ function StatLine({ stats }: { stats: SeasonStats }) {
       <StatTile label="3P%" value={shootingPct(stats.threesMade, stats.threesAttempted)} />
       <StatTile label="W-L" value={`${stats.wins}-${stats.losses}`} />
     </div>
+  );
+}
+
+function LeagueLeadersCard({ game }: { game: GameState }) {
+  const [category, setCategory] = useState<LeaderCategory>('ppg');
+  const p = game.player;
+  if (!p.teamId) return null;
+  // Stable within a given season/game-count so switching tabs doesn't visibly reshuffle NPC lines.
+  const rng = createRng(game.world.year * 97 + p.seasonStats.gamesPlayed);
+  const board = computeLeagueLeaders(rng, game.world, p, category);
+  if (board.poolSize === 0) return null;
+  const playerInTop = board.leaders.some((l) => l.isPlayer);
+
+  return (
+    <Card>
+      <SectionTitle icon="🏅">League Leaders</SectionTitle>
+      <div className="flex gap-1.5 mb-3 overflow-x-auto">
+        {LEADER_CATEGORIES.map((c) => (
+          <button
+            key={c}
+            onClick={() => setCategory(c)}
+            className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wide ${category === c ? 'bg-[var(--accent)] text-[var(--bg-base)]' : 'bg-[var(--bg-tint)] text-[var(--ink-faint)]'}`}
+          >
+            {LEADER_CATEGORY_LABELS[c]}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-col gap-1">
+        {board.leaders.map((entry, i) => (
+          <div key={entry.id} className={`flex items-center justify-between text-xs py-1 px-1.5 rounded-lg ${entry.isPlayer ? 'bg-[var(--accent-soft)]' : ''}`}>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-4 text-[10px] font-bold text-[var(--ink-faint)] tabular-nums shrink-0">{i + 1}</span>
+              <div className="min-w-0">
+                <div className={`font-semibold truncate ${entry.isPlayer ? 'text-[var(--accent)]' : ''}`}>{entry.name}{entry.isPlayer ? ' (You)' : ''}</div>
+                <div className="text-[9px] text-[var(--ink-faint)] truncate">{entry.teamName}</div>
+              </div>
+            </div>
+            <span className="tabular-nums font-bold shrink-0 ml-2">{entry.value.toFixed(1)}</span>
+          </div>
+        ))}
+      </div>
+      {!playerInTop && board.playerRank >= 0 && (
+        <div className="mt-2 pt-2 border-t border-[var(--border-soft)] flex items-center justify-between text-xs px-1.5">
+          <span className="font-semibold text-[var(--accent)]">You — #{board.playerRank + 1} of {board.poolSize}</span>
+          <span className="tabular-nums font-bold">{board.playerValue.toFixed(1)}</span>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -78,6 +129,8 @@ export function RankingsScreen() {
           </div>
         </Card>
       )}
+
+      <LeagueLeadersCard game={game} />
 
       {p.awards.length > 0 && (
         <Card>
